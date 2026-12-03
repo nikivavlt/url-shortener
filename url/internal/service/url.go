@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nikivavlt/url-shortener/url/internal/domain"
+	"github.com/nikivavlt/url-shortener/url/internal/metrics"
 )
 
 const (
@@ -111,6 +112,8 @@ func (s *URLService) CreateShortURL(ctx context.Context, in domain.CreateInput) 
 		s.compensate(ctx, in.UserID)
 		return domain.CreateOutput{}, fmt.Errorf("insert link: %w", err)
 	}
+
+	metrics.LinksCreatedTotal.Inc()
 
 	return domain.CreateOutput{
 		ShortCode: link.ShortCode,
@@ -233,6 +236,8 @@ func (s *URLService) Redirect(ctx context.Context, in domain.RedirectInput) (str
 			s.log.Warn("redirect cache write failed", "short_code", in.ShortCode, "err", err)
 		}
 	}
+
+	metrics.RedirectsTotal.Inc()
 
 	return link.OriginalURL, nil
 }

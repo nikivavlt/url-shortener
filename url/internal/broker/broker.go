@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/nikivavlt/url-shortener/url/internal/domain"
+	"github.com/nikivavlt/url-shortener/url/internal/metrics"
 	"github.com/segmentio/kafka-go"
 )
 
@@ -26,6 +27,8 @@ func (b Broker) WriteMessages(ctx context.Context, message domain.BrokerMessage)
 	if err := b.broker.WriteMessages(ctx, kafka.Message{Value: data}); err != nil {
 		return fmt.Errorf("publish click event: %w", err)
 	}
+
+	metrics.KafkaMessagesProducedTotal.Inc()
 
 	return nil
 }

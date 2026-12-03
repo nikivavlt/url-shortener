@@ -19,6 +19,7 @@ type Config struct {
 	GRPCPort        string
 	ShortURLBase    string
 	KafkaBrokers    []string
+	MetricsPort     string
 }
 
 func Load() (*Config, error) {
@@ -42,6 +43,7 @@ func Load() (*Config, error) {
 		GRPCPort:        get("URL_SERVICE_PORT"),
 		ShortURLBase:    get("SHORT_URL_BASE"),
 		KafkaBrokers:    splitBrokers(get("KAFKA_BROKERS")),
+		MetricsPort:     get("METRICS_PORT"),
 	}
 	redisHost, redisPort := get("REDIS_HOST"), get("REDIS_PORT")
 
