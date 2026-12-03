@@ -13,6 +13,7 @@ import (
 	"github.com/nikivavlt/url-shortener/gateway/internal/config"
 	"github.com/nikivavlt/url-shortener/gateway/internal/handler"
 	"github.com/nikivavlt/url-shortener/gateway/internal/middleware"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -51,6 +52,14 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
+	metricsMux := http.NewServeMux()
+	metricsMux.Handle("/metrics", promhttp.Handler())
+	metricsServer := &http.Server{
+		Addr:              ":" + cfg.MetricsPort,
+		Handler:           metricsMux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -58,6 +67,12 @@ func main() {
 	go func() {
 		log.Printf("gateway listening on %s", server.Addr)
 		serverErrors <- server.ListenAndServe()
+	}()
+	go func() {
+		log.Printf("gateway metrics listening on %s", metricsServer.Addr)
+		if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("metrics server error: %v", err)
+		}
 	}()
 
 	select {
@@ -71,6 +86,9 @@ func main() {
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			log.Printf("graceful shutdown: %v", err)
+		}
+		if err := metricsServer.Shutdown(shutdownCtx); err != nil {
+			log.Printf("metrics shutdown: %v", err)
 		}
 	}
 }

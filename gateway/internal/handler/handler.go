@@ -57,6 +57,7 @@ func New(users userClient, urls urlClient, analytics analyticsClient) *Handler {
 
 func (h *Handler) Router(auth func(http.Handler) http.Handler) http.Handler {
 	r := chi.NewRouter()
+	r.Use(middleware.HTTPMetrics)
 	r.Post("/api/v1/auth/register", h.register)
 	r.Post("/api/v1/auth/login", h.login)
 	r.Post("/api/v1/auth/refresh", h.refresh)

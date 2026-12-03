@@ -14,6 +14,7 @@ type Config struct {
 	UserServiceAddr      string
 	UrlServiceAddr       string
 	AnalyticsServiceAddr string
+	MetricsPort          string
 }
 
 func Load() (*Config, error) {
@@ -35,6 +36,7 @@ func Load() (*Config, error) {
 		UserServiceAddr:      get("USER_SERVICE_ADDR"),
 		UrlServiceAddr:       get("URL_SERVICE_ADDR"),
 		AnalyticsServiceAddr: get("ANALYTICS_SERVICE_ADDR"),
+		MetricsPort:          get("METRICS_PORT"),
 	}
 
 	if len(missing) > 0 {
