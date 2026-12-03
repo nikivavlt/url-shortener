@@ -18,6 +18,7 @@ type Config struct {
 	ClickHousePassword string
 	URLServiceAddr     string
 	GRPCPort           string
+	MetricsPort        string
 }
 
 func Load() (*Config, error) {
@@ -42,6 +43,7 @@ func Load() (*Config, error) {
 		ClickHousePassword: get("CLICKHOUSE_PASSWORD"),
 		URLServiceAddr:     get("URL_SERVICE_ADDR"),
 		GRPCPort:           get("ANALYTICS_SERVICE_PORT"),
+		MetricsPort:        get("METRICS_PORT"),
 	}
 
 	if len(missing) > 0 {

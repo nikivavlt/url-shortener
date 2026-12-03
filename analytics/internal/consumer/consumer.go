@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nikivavlt/url-shortener/analytics/internal/domain"
+	"github.com/nikivavlt/url-shortener/analytics/internal/metrics"
 	"github.com/segmentio/kafka-go"
 )
 
@@ -127,6 +128,8 @@ func (c *Consumer) processBatch(events []domain.ClickEvent, messages []kafka.Mes
 	if err := c.reader.CommitMessages(ctx, messages...); err != nil {
 		return fmt.Errorf("commit kafka messages: %w", err)
 	}
+
+	metrics.KafkaMessagesConsumedTotal.Add(float64(len(messages)))
 
 	return nil
 }

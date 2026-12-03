@@ -3,9 +3,11 @@ package repository
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/nikivavlt/url-shortener/analytics/internal/domain"
+	"github.com/nikivavlt/url-shortener/analytics/internal/metrics"
 )
 
 type AnalyticsRepository struct {
@@ -37,6 +39,9 @@ func (r *AnalyticsRepository) Init(ctx context.Context) error {
 }
 
 func (r *AnalyticsRepository) InsertBatch(ctx context.Context, events []domain.ClickEvent) error {
+	started := time.Now()
+	defer metrics.ClickHouseBatchInsertDuration.Observe(time.Since(started).Seconds())
+
 	if len(events) == 0 {
 		return nil
 	}

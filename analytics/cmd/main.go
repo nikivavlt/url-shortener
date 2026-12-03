@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
@@ -14,8 +16,10 @@ import (
 	"github.com/nikivavlt/url-shortener/analytics/internal/config"
 	"github.com/nikivavlt/url-shortener/analytics/internal/consumer"
 	"github.com/nikivavlt/url-shortener/analytics/internal/handler"
+	"github.com/nikivavlt/url-shortener/analytics/internal/metrics"
 	"github.com/nikivavlt/url-shortener/analytics/internal/repository"
 	"github.com/nikivavlt/url-shortener/analytics/internal/service"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/segmentio/kafka-go"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
@@ -96,7 +100,9 @@ func run() error {
 	h := handler.New(svc)
 
 	// gRPC server
-	grpcServer := grpc.NewServer()
+	grpcServer := grpc.NewServer(
+		grpc.UnaryInterceptor(metrics.UnaryServerInterceptor),
+	)
 	analytics_v1.RegisterAnalyticsServiceServer(grpcServer, h)
 	reflection.Register(grpcServer)
 
@@ -104,6 +110,20 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
+
+	metricsMux := http.NewServeMux()
+	metricsMux.Handle("/metrics", promhttp.Handler())
+	metricsServer := &http.Server{
+		Addr:              ":" + cfg.MetricsPort,
+		Handler:           metricsMux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	go func() {
+		log.Printf("analytics metrics listening on %s", metricsServer.Addr)
+		if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("metrics server error: %v", err)
+		}
+	}()
 
 	// Run consumer
 	consumerDone := make(chan struct{})
@@ -137,6 +157,9 @@ func run() error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
+	if err := metricsServer.Shutdown(shutdownCtx); err != nil {
+		log.Printf("metrics shutdown: %v", err)
+	}
 
 	grpcDone := make(chan struct{})
 	go func() {
