@@ -14,9 +14,6 @@ coverage.*
 .env.local
 *.local
 
-# Моки (mockery) — обычно не коммитят
-**/mocks/
-
 # IDE
 .idea/
 .vscode/
