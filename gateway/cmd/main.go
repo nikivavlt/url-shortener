@@ -28,19 +28,31 @@ func main() {
 	if err != nil {
 		log.Fatalf("user service client: %v", err)
 	}
-	defer userClient.Close()
+	defer func() {
+		if err := userClient.Close(); err != nil {
+			log.Printf("failed to close user client: %v", err)
+		}
+	}()
 
 	urlClient, err := client.DialURL(cfg.UrlServiceAddr)
 	if err != nil {
 		log.Fatalf("url service client: %v", err)
 	}
-	defer urlClient.Close()
+	defer func() {
+		if err := urlClient.Close(); err != nil {
+			log.Printf("failed to close url client: %v", err)
+		}
+	}()
 
 	analyticsClient, err := client.DialAnalytics(cfg.AnalyticsServiceAddr)
 	if err != nil {
 		log.Fatalf("analytics service client: %v", err)
 	}
-	defer analyticsClient.Close()
+	defer func() {
+		if err := analyticsClient.Close(); err != nil {
+			log.Printf("failed to close analytics client: %v", err)
+		}
+	}()
 
 	h := handler.New(userClient, urlClient, analyticsClient)
 	server := &http.Server{
