@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	user_v1 "github.com/nikivavlt/url-shortener/shared/pkg/proto/user/v1"
+	"github.com/nikivavlt/url-shortener/user/internal/metrics"
 	"github.com/nikivavlt/url-shortener/user/internal/service"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -24,14 +25,17 @@ func (h *UserHandler) Register(ctx context.Context, req *user_v1.RegisterRequest
 	if err != nil {
 		return nil, toGRPCError(err)
 	}
+	metrics.UserRegistrationsTotal.Inc()
 	return &user_v1.RegisterResponse{UserId: userID}, nil
 }
 
 func (h *UserHandler) Login(ctx context.Context, req *user_v1.LoginRequest) (*user_v1.LoginResponse, error) {
 	access, refresh, err := h.svc.Login(ctx, req.GetEmail(), req.GetPassword())
 	if err != nil {
+		metrics.LoginAttemptsTotal.WithLabelValues("failure").Inc()
 		return nil, toGRPCError(err)
 	}
+	metrics.LoginAttemptsTotal.WithLabelValues("success").Inc()
 	return &user_v1.LoginResponse{AccessToken: access, RefreshToken: refresh}, nil
 }
 

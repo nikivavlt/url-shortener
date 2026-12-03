@@ -72,7 +72,28 @@ services:
         soft: 262144
         hard: 262144
 
+  prometheus:
+    image: prom/prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./boilerplates/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  grafana:
+    image: grafana/grafana-oss
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    volumes:
+      - ./boilerplates/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./boilerplates/grafana/dashboard.json:/var/lib/grafana/dashboards/dashboard.json:ro
+      - grafana_data:/var/lib/grafana
+
 volumes:
   postgres_data:
   mongo_data:
   clickhouse_data:
+  prometheus_data:
+  grafana_data:

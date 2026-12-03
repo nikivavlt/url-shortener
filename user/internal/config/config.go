@@ -16,6 +16,7 @@ type Config struct {
 	AccessTokenTTL  time.Duration
 	RefreshTokenTTL time.Duration
 	UserServicePort string
+	MetricsPort     string
 }
 
 func Load() (*Config, error) {
@@ -58,6 +59,11 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	metricsPort, err := envString("METRICS_PORT")
+	if err != nil {
+		return nil, err
+	}
+
 	return &Config{
 		DatabaseURL:     databaseURL,
 		RedisHost:       redisHost,
@@ -66,6 +72,7 @@ func Load() (*Config, error) {
 		AccessTokenTTL:  accessTokenTTL,
 		RefreshTokenTTL: refreshTokenTTL,
 		UserServicePort: userServicePort,
+		MetricsPort:     metricsPort,
 	}, nil
 }
 
