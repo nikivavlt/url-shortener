@@ -13,15 +13,8 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
-// Init installs a global TracerProvider that exports spans over OTLP/gRPC,
-// and the W3C Trace Context propagator.
-//
-// The exporter reads the collector address from OTEL_EXPORTER_OTLP_ENDPOINT,
-// which must include the scheme (http://localhost:4317): without it the
-// exporter falls back to TLS and spans are never delivered. Spans are reported
-// under serviceName unless OTEL_SERVICE_NAME overrides it.
-//
-// The returned function flushes any buffered spans and must be called on shutdown.
+// Init sets up global tracing to OTEL_EXPORTER_OTLP_ENDPOINT.
+// Call the returned function on shutdown to flush buffered spans.
 func Init(ctx context.Context, serviceName string) (func(context.Context) error, error) {
 	exporter, err := otlptracegrpc.New(ctx)
 	if err != nil {
