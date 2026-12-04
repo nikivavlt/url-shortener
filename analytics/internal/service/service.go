@@ -15,23 +15,28 @@ const (
 	maxDays     = 365
 )
 
+// Repository queries click analytics.
 type Repository interface {
 	GetAnalytics(ctx context.Context, shortCode string, days int) (*domain.Analytics, error)
 }
 
+// URLClient retrieves links from the URL service.
 type URLClient interface {
 	GetURL(ctx context.Context, request *urlv1.GetURLRequest) (*urlv1.GetURLResponse, error)
 }
 
+// AnalyticsService returns click analytics to the owners of short links.
 type AnalyticsService struct {
 	repo   Repository
 	client URLClient
 }
 
+// New creates an AnalyticsService.
 func New(repo Repository, urlClient URLClient) *AnalyticsService {
 	return &AnalyticsService{repo: repo, client: urlClient}
 }
 
+// GetAnalytics returns click analytics for a short link owned by userID. days is clamped to 1-365 and defaults to 30.
 func (s *AnalyticsService) GetAnalytics(ctx context.Context, userID, shortCode string, days int) (*domain.Analytics, error) {
 	if days <= 0 {
 		days = defaultDays

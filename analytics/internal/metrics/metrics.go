@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// KafkaMessagesConsumedTotal counts click events consumed from Kafka.
 var KafkaMessagesConsumedTotal = prometheus.NewCounter(
 	prometheus.CounterOpts{
 		Name: "kafka_messages_consumed_total",
@@ -16,6 +17,7 @@ var KafkaMessagesConsumedTotal = prometheus.NewCounter(
 	},
 )
 
+// ClickHouseBatchInsertDuration measures how long batch inserts into ClickHouse take.
 var ClickHouseBatchInsertDuration = prometheus.NewHistogram(
 	prometheus.HistogramOpts{
 		Name: "clickhouse_batch_insert_duration_seconds",
@@ -23,6 +25,7 @@ var ClickHouseBatchInsertDuration = prometheus.NewHistogram(
 	},
 )
 
+// GRPCRequestsTotal counts gRPC requests by method and status code.
 var GRPCRequestsTotal = prometheus.NewCounterVec(
 	prometheus.CounterOpts{
 		Name: "grpc_requests_total",
@@ -31,6 +34,7 @@ var GRPCRequestsTotal = prometheus.NewCounterVec(
 	[]string{"method", "status"},
 )
 
+// GRPCRequestDuration measures gRPC request latency by method and status code.
 var GRPCRequestDuration = prometheus.NewHistogramVec(
 	prometheus.HistogramOpts{
 		Name: "grpc_request_duration_seconds",
@@ -48,6 +52,7 @@ func init() {
 	)
 }
 
+// UnaryServerInterceptor records request count and duration metrics for each unary gRPC call.
 func UnaryServerInterceptor(
 	ctx context.Context,
 	req any,

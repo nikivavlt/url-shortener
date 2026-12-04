@@ -13,15 +13,18 @@ import (
 	"github.com/segmentio/kafka-go"
 )
 
+// Repository stores batches of click events.
 type Repository interface {
 	InsertBatch(ctx context.Context, events []domain.ClickEvent) error
 }
 
+// Reader fetches and commits Kafka messages.
 type Reader interface {
 	FetchMessage(ctx context.Context) (kafka.Message, error)
 	CommitMessages(ctx context.Context, msgs ...kafka.Message) error
 }
 
+// Consumer reads click events from Kafka and stores them in batches.
 type Consumer struct {
 	reader         Reader
 	repo           Repository
@@ -30,6 +33,7 @@ type Consumer struct {
 	processTimeout time.Duration
 }
 
+// New creates a Consumer that flushes after batchSize events or flushInterval, whichever comes first.
 func New(
 	reader Reader,
 	repo Repository,
@@ -46,6 +50,7 @@ func New(
 	}
 }
 
+// Run consumes and stores click events until ctx is canceled.
 func (c *Consumer) Run(ctx context.Context) error {
 	for {
 		if ctx.Err() != nil {

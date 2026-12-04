@@ -12,6 +12,7 @@ import (
 	"github.com/nikivavlt/url-shortener/url/internal/domain"
 )
 
+// URLService is the business logic the gRPC handler delegates to.
 type URLService interface {
 	CreateShortURL(ctx context.Context, in domain.CreateInput) (domain.CreateOutput, error)
 	GetURL(ctx context.Context, shortCode string) (*domain.Link, error)
@@ -20,15 +21,18 @@ type URLService interface {
 	Redirect(ctx context.Context, in domain.RedirectInput) (string, error)
 }
 
+// URLHandler implements the URL gRPC service.
 type URLHandler struct {
 	urlv1.UnimplementedURLServiceServer
 	svc URLService
 }
 
+// New creates a URLHandler backed by the given service.
 func New(svc URLService) *URLHandler {
 	return &URLHandler{svc: svc}
 }
 
+// CreateShortURL creates a shortened URL.
 func (h *URLHandler) CreateShortURL(ctx context.Context, req *urlv1.CreateShortURLRequest) (*urlv1.CreateShortURLResponse, error) {
 	out, err := h.svc.CreateShortURL(ctx, domain.CreateInput{
 		OriginalURL: req.GetOriginalUrl(),
@@ -41,6 +45,7 @@ func (h *URLHandler) CreateShortURL(ctx context.Context, req *urlv1.CreateShortU
 	return &urlv1.CreateShortURLResponse{ShortCode: out.ShortCode, ShortUrl: out.ShortURL}, nil
 }
 
+// GetURL retrieves an available link by its short code.
 func (h *URLHandler) GetURL(ctx context.Context, req *urlv1.GetURLRequest) (*urlv1.GetURLResponse, error) {
 	link, err := h.svc.GetURL(ctx, req.GetShortCode())
 	if err != nil {
@@ -55,6 +60,7 @@ func (h *URLHandler) GetURL(ctx context.Context, req *urlv1.GetURLRequest) (*url
 	}, nil
 }
 
+// DeleteURL deletes a shortened URL owned by the requesting user.
 func (h *URLHandler) DeleteURL(ctx context.Context, req *urlv1.DeleteURLRequest) (*urlv1.DeleteURLResponse, error) {
 	if err := h.svc.DeleteURL(ctx, req.GetShortCode(), req.GetUserId()); err != nil {
 		return nil, toGRPCError(err)
@@ -62,6 +68,7 @@ func (h *URLHandler) DeleteURL(ctx context.Context, req *urlv1.DeleteURLRequest)
 	return &urlv1.DeleteURLResponse{}, nil
 }
 
+// ListUserURLs retrieves a page of the URLs belonging to a user.
 func (h *URLHandler) ListUserURLs(ctx context.Context, req *urlv1.ListUserURLsRequest) (*urlv1.ListUserURLsResponse, error) {
 	out, err := h.svc.ListUserURLs(ctx, req.GetUserId(), req.GetLimit(), req.GetCursor())
 	if err != nil {
@@ -81,6 +88,7 @@ func (h *URLHandler) ListUserURLs(ctx context.Context, req *urlv1.ListUserURLsRe
 	return &urlv1.ListUserURLsResponse{Urls: items, NextCursor: out.NextCursor}, nil
 }
 
+// Redirect resolves a shortened URL to its original destination.
 func (h *URLHandler) Redirect(ctx context.Context, req *urlv1.RedirectRequest) (*urlv1.RedirectResponse, error) {
 	originalURL, err := h.svc.Redirect(ctx, domain.RedirectInput{
 		ShortCode: req.GetShortCode(),

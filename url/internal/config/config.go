@@ -11,6 +11,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Config holds the URL service configuration.
 type Config struct {
 	MongoURI        string
 	MongoDB         string
@@ -22,6 +23,7 @@ type Config struct {
 	MetricsPort     string
 }
 
+// Load reads the configuration from the environment and url/.env, failing if any required variable is missing.
 func Load() (*Config, error) {
 	if err := godotenv.Load("url/.env"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("load .env: %w", err)

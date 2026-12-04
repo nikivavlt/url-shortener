@@ -54,7 +54,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("url service client: %w", err)
 	}
-	defer urlClient.Close()
+	defer func() {
+		if err := urlClient.Close(); err != nil {
+			log.Printf("failed to close url client: %v", err)
+		}
+	}()
 
 	// ClickHouse
 	conn, err := clickhouse.Open(&clickhouse.Options{
@@ -69,7 +73,11 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("clickhouse open: %w", err)
 	}
-	defer conn.Close()
+	defer func() {
+		if err := conn.Close(); err != nil {
+			log.Printf("failed to close clickhouse connection: %v", err)
+		}
+	}()
 
 	initCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -92,7 +100,11 @@ func run() error {
 		MaxBytes: 10 << 20,
 		MaxWait:  time.Second,
 	})
-	defer reader.Close()
+	defer func() {
+		if err := reader.Close(); err != nil {
+			log.Printf("failed to close kafka reader: %v", err)
+		}
+	}()
 
 	// Dependencies
 	cons := consumer.New(reader, repo, batchSize, flushInterval, processTimeout)

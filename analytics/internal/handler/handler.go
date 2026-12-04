@@ -12,15 +12,18 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// AnalyticsHandler implements the analytics gRPC service.
 type AnalyticsHandler struct {
 	analytics_v1.UnimplementedAnalyticsServiceServer
 	svc *service.AnalyticsService
 }
 
+// New creates an AnalyticsHandler backed by the given service.
 func New(svc *service.AnalyticsService) *AnalyticsHandler {
 	return &AnalyticsHandler{svc: svc}
 }
 
+// GetAnalytics retrieves click analytics for a short link owned by the requesting user.
 func (h *AnalyticsHandler) GetAnalytics(ctx context.Context, req *analytics_v1.GetAnalyticsRequest) (*analytics_v1.GetAnalyticsResponse, error) {
 	if req.GetShortCode() == "" || req.GetUserId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "short_code and user_id are required")

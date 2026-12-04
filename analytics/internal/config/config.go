@@ -10,6 +10,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Config holds the analytics service configuration.
 type Config struct {
 	KafkaBrokers       []string
 	ClickHouseAddr     string
@@ -21,6 +22,7 @@ type Config struct {
 	MetricsPort        string
 }
 
+// Load reads the configuration from the environment and analytics/.env, failing if any required variable is missing.
 func Load() (*Config, error) {
 	if err := godotenv.Load("analytics/.env"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("load .env: %w", err)

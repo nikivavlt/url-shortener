@@ -68,7 +68,11 @@ func main() {
 
 	// Redis
 	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr})
-	defer rdb.Close()
+	defer func() {
+		if err := rdb.Close(); err != nil {
+			log.Printf("failed to close redis client: %v", err)
+		}
+	}()
 
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		log.Fatalf("redis ping: %v", err)
@@ -80,7 +84,11 @@ func main() {
 		Topic:                  "click_events",
 		AllowAutoTopicCreation: true,
 	}
-	defer writer.Close()
+	defer func() {
+		if err := writer.Close(); err != nil {
+			log.Printf("failed to close kafka writer: %v", err)
+		}
+	}()
 
 	// User service
 	userConn, err := grpc.NewClient(
@@ -90,7 +98,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("user service client: %v", err)
 	}
-	defer userConn.Close()
+	defer func() {
+		if err := userConn.Close(); err != nil {
+			log.Printf("failed to close user client: %v", err)
+		}
+	}()
 
 	// Dependencies
 	repo := repository.New(db.Collection(linkCollectionName), db.Collection(quotaCollectionName))
