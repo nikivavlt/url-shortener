@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -18,7 +19,13 @@ func NewClient(host, port string) (*redis.Client, error) {
 	defer cancel()
 
 	if err := client.Ping(ctx).Err(); err != nil {
-		client.Close()
+		if closeErr := client.Close(); closeErr != nil {
+			return nil, errors.Join(
+				fmt.Errorf("redis ping: %w", err),
+				fmt.Errorf("close Redis client: %w", closeErr),
+			)
+		}
+
 		return nil, fmt.Errorf("redis ping: %w", err)
 	}
 

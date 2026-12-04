@@ -27,14 +27,22 @@ const uniqueViolation = "23505"
 
 // Create creates a new user and initializes their basic subscription.
 // Both operations are performed within a single transaction.
-func (r *UserRepository) Create(ctx context.Context, email, passwordHash string) (string, error) {
+func (r *UserRepository) Create(ctx context.Context, email, passwordHash string) (userID string, resultErr error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return "", fmt.Errorf("begin tx: %w", err)
 	}
-	defer tx.Rollback(ctx)
 
-	var userID string
+	defer func() {
+		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil &&
+			!errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			resultErr = errors.Join(
+				resultErr,
+				fmt.Errorf("rollback tx: %w", rollbackErr),
+			)
+		}
+	}()
+
 	err = tx.QueryRow(ctx,
 		`INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id`,
 		email, passwordHash,
