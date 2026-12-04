@@ -9,14 +9,16 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Config holds the configuration settings for the gateway service.
 type Config struct {
 	GatewayPort          string
 	UserServiceAddr      string
-	UrlServiceAddr       string
+	URLServiceAddr       string
 	AnalyticsServiceAddr string
 	MetricsPort          string
 }
 
+// Load reads gateway configuration from environment variables and an optional .env file.
 func Load() (*Config, error) {
 	if err := godotenv.Load("gateway/.env"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("load .env: %w", err)
@@ -34,7 +36,7 @@ func Load() (*Config, error) {
 	cfg := &Config{
 		GatewayPort:          get("GATEWAY_PORT"),
 		UserServiceAddr:      get("USER_SERVICE_ADDR"),
-		UrlServiceAddr:       get("URL_SERVICE_ADDR"),
+		URLServiceAddr:       get("URL_SERVICE_ADDR"),
 		AnalyticsServiceAddr: get("ANALYTICS_SERVICE_ADDR"),
 		MetricsPort:          get("METRICS_PORT"),
 	}

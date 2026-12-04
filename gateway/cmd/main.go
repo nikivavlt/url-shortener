@@ -34,7 +34,7 @@ func main() {
 		}
 	}()
 
-	urlClient, err := client.DialURL(cfg.UrlServiceAddr)
+	urlClient, err := client.DialURL(cfg.URLServiceAddr)
 	if err != nil {
 		log.Fatalf("url service client: %v", err)
 	}
