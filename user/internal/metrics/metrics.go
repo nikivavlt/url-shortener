@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// GRPCRequestsTotal counts the total number of gRPC requests by method and status.
 var GRPCRequestsTotal = prometheus.NewCounterVec(
 	prometheus.CounterOpts{
 		Name: "grpc_requests_total",
@@ -17,6 +18,7 @@ var GRPCRequestsTotal = prometheus.NewCounterVec(
 	[]string{"method", "status"},
 )
 
+// GRPCRequestDuration measures gRPC request duration in seconds by method and status.
 var GRPCRequestDuration = prometheus.NewHistogramVec(
 	prometheus.HistogramOpts{
 		Name: "grpc_request_duration_seconds",
@@ -25,6 +27,7 @@ var GRPCRequestDuration = prometheus.NewHistogramVec(
 	[]string{"method", "status"},
 )
 
+// UserRegistrationsTotal counts the total number of successfully registered users.
 var UserRegistrationsTotal = prometheus.NewCounter(
 	prometheus.CounterOpts{
 		Name: "user_registrations_total",
@@ -32,6 +35,7 @@ var UserRegistrationsTotal = prometheus.NewCounter(
 	},
 )
 
+// LoginAttemptsTotal counts login attempts by their result.
 var LoginAttemptsTotal = prometheus.NewCounterVec(
 	prometheus.CounterOpts{
 		Name: "login_attempts_total",
@@ -49,6 +53,7 @@ func init() {
 	)
 }
 
+// UnaryServerInterceptor records gRPC request counts and execution durations.
 func UnaryServerInterceptor(
 	ctx context.Context,
 	req any,

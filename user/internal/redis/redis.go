@@ -8,6 +8,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// NewClient creates and verifies a Redis client connection.
 func NewClient(host, port string) (*redis.Client, error) {
 	client := redis.NewClient(&redis.Options{
 		Addr: host + ":" + port,

@@ -8,6 +8,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Config holds the application configuration loaded from environment variables.
 type Config struct {
 	DatabaseURL     string
 	RedisHost       string
@@ -19,6 +20,7 @@ type Config struct {
 	MetricsPort     string
 }
 
+// Load loads the application configuration from the .env file and environment variables.
 func Load() (*Config, error) {
 	if err := godotenv.Load("user/.env"); err != nil {
 		return nil, fmt.Errorf("load .env: %w", err)
