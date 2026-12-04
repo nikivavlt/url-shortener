@@ -91,6 +91,14 @@ services:
       - ./boilerplates/grafana/dashboard.json:/var/lib/grafana/dashboards/dashboard.json:ro
       - grafana_data:/var/lib/grafana
 
+  jaeger:
+    image: jaegertracing/all-in-one
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+
 volumes:
   postgres_data:
   mongo_data:

@@ -19,8 +19,10 @@ import (
 	"github.com/nikivavlt/url-shortener/analytics/internal/metrics"
 	"github.com/nikivavlt/url-shortener/analytics/internal/repository"
 	"github.com/nikivavlt/url-shortener/analytics/internal/service"
+	"github.com/nikivavlt/url-shortener/analytics/internal/tracing"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 
@@ -48,6 +50,18 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	shutdownTracing, err := tracing.Init(ctx, "analytics")
+	if err != nil {
+		return fmt.Errorf("tracing: %w", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := shutdownTracing(ctx); err != nil {
+			log.Printf("tracing shutdown: %v", err)
+		}
+	}()
 
 	// gRPC client
 	urlClient, err := client.DialURL(cfg.URLServiceAddr)
@@ -113,6 +127,7 @@ func run() error {
 
 	// gRPC server
 	grpcServer := grpc.NewServer(
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.UnaryInterceptor(metrics.UnaryServerInterceptor),
 	)
 	analytics_v1.RegisterAnalyticsServiceServer(grpcServer, h)

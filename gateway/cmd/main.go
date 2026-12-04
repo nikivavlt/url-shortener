@@ -13,7 +13,9 @@ import (
 	"github.com/nikivavlt/url-shortener/gateway/internal/config"
 	"github.com/nikivavlt/url-shortener/gateway/internal/handler"
 	"github.com/nikivavlt/url-shortener/gateway/internal/middleware"
+	"github.com/nikivavlt/url-shortener/gateway/internal/tracing"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -23,6 +25,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
+
+	shutdownTracing, err := tracing.Init(context.Background(), "gateway")
+	if err != nil {
+		log.Fatalf("tracing: %v", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := shutdownTracing(ctx); err != nil {
+			log.Printf("tracing shutdown: %v", err)
+		}
+	}()
 
 	userClient, err := client.DialUser(cfg.UserServiceAddr)
 	if err != nil {
@@ -57,7 +71,7 @@ func main() {
 	h := handler.New(userClient, urlClient, analyticsClient)
 	server := &http.Server{
 		Addr:              ":" + cfg.GatewayPort,
-		Handler:           h.Router(middleware.NewAuth(userClient)),
+		Handler:           otelhttp.NewHandler(h.Router(middleware.NewAuth(userClient)), "gateway"),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

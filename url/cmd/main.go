@@ -15,6 +15,7 @@ import (
 	"github.com/segmentio/kafka-go"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/reflection"
@@ -30,6 +31,7 @@ import (
 	"github.com/nikivavlt/url-shortener/url/internal/metrics"
 	"github.com/nikivavlt/url-shortener/url/internal/repository"
 	"github.com/nikivavlt/url-shortener/url/internal/service"
+	"github.com/nikivavlt/url-shortener/url/internal/tracing"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -45,6 +47,18 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	shutdownTracing, err := tracing.Init(ctx, "url")
+	if err != nil {
+		log.Fatalf("tracing: %v", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := shutdownTracing(ctx); err != nil {
+			log.Printf("tracing shutdown: %v", err)
+		}
+	}()
 
 	// MongoDB
 	mongoClient, err := mongo.Connect(options.Client().ApplyURI(cfg.MongoURI))
@@ -94,6 +108,7 @@ func main() {
 	userConn, err := grpc.NewClient(
 		cfg.UserServiceAddr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 	)
 	if err != nil {
 		log.Fatalf("user service client: %v", err)
@@ -114,6 +129,7 @@ func main() {
 
 	// gRPC
 	grpcServer := grpc.NewServer(
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.UnaryInterceptor(metrics.UnaryServerInterceptor),
 	)
 

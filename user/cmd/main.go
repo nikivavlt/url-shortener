@@ -21,7 +21,9 @@ import (
 	"github.com/nikivavlt/url-shortener/user/internal/redis"
 	"github.com/nikivavlt/url-shortener/user/internal/repository"
 	"github.com/nikivavlt/url-shortener/user/internal/service"
+	"github.com/nikivavlt/url-shortener/user/internal/tracing"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 )
@@ -31,6 +33,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
+
+	shutdownTracing, err := tracing.Init(context.Background(), "user")
+	if err != nil {
+		log.Fatalf("tracing: %v", err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := shutdownTracing(ctx); err != nil {
+			log.Printf("tracing shutdown: %v", err)
+		}
+	}()
 
 	if err := runMigrations(cfg.DatabaseURL); err != nil {
 		log.Fatalf("migrations: %v", err)
@@ -59,6 +73,7 @@ func main() {
 	h := handler.New(svc)
 
 	grpcServer := grpc.NewServer(
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.UnaryInterceptor(metrics.UnaryServerInterceptor),
 	)
 	user_v1.RegisterUserServiceServer(grpcServer, h)
