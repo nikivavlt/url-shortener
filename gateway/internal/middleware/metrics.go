@@ -9,6 +9,7 @@ import (
 	"github.com/nikivavlt/url-shortener/gateway/internal/metrics"
 )
 
+// HTTPMetrics returns middleware that records HTTP request counts and durations.
 func HTTPMetrics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()

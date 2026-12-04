@@ -19,6 +19,7 @@ const (
 	sessionIDKey contextKey = "gateway.session_id"
 )
 
+// NewAuth returns middleware that validates access tokens and adds user and session IDs to the request context.
 func NewAuth(users validateSessionClient) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -41,11 +42,13 @@ func NewAuth(users validateSessionClient) func(http.Handler) http.Handler {
 	}
 }
 
+// UserID returns the authenticated user's ID from the request context.
 func UserID(ctx context.Context) string {
 	value, _ := ctx.Value(userIDKey).(string)
 	return value
 }
 
+// SessionID returns the authenticated user's session ID from the request context.
 func SessionID(ctx context.Context) string {
 	value, _ := ctx.Value(sessionIDKey).(string)
 	return value

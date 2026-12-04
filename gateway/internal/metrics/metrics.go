@@ -2,6 +2,7 @@ package metrics
 
 import "github.com/prometheus/client_golang/prometheus"
 
+// HTTPRequestsTotal tracks the total number of HTTP requests.
 var HTTPRequestsTotal = prometheus.NewCounterVec(
 	prometheus.CounterOpts{
 		Name: "http_requests_total",
@@ -10,6 +11,7 @@ var HTTPRequestsTotal = prometheus.NewCounterVec(
 	[]string{"method", "path", "status"},
 )
 
+// HTTPRequestDuration tracks HTTP request durations in seconds.
 var HTTPRequestDuration = prometheus.NewHistogramVec(
 	prometheus.HistogramOpts{
 		Name: "http_request_duration_seconds",

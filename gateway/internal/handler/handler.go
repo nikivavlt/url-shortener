@@ -45,16 +45,19 @@ type analyticsClient interface {
 	GetAnalytics(ctx context.Context, request *analyticsv1.GetAnalyticsRequest) (*analyticsv1.GetAnalyticsResponse, error)
 }
 
+// Handler handles HTTP requests for authentication, URL management, redirects, and analytics.
 type Handler struct {
 	users     userClient
 	urls      urlClient
 	analytics analyticsClient
 }
 
+// New creates a new HTTP handler with the provided service clients.
 func New(users userClient, urls urlClient, analytics analyticsClient) *Handler {
 	return &Handler{users: users, urls: urls, analytics: analytics}
 }
 
+// Router configures and returns the HTTP router with the provided authentication middleware.
 func (h *Handler) Router(auth func(http.Handler) http.Handler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.HTTPMetrics)
