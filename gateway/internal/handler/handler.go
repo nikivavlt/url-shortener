@@ -277,7 +277,7 @@ func pageLimit(value string) (int32, error) {
 	if value == "" {
 		return defaultPageSize, nil
 	}
-	limit, err := strconv.Atoi(value)
+	limit, err := strconv.ParseInt(value, 10, 32)
 	if err != nil || limit < 1 {
 		return 0, errors.New("limit must be a positive integer")
 	}
@@ -292,7 +292,7 @@ func daysParam(value string) (int32, error) {
 	if value == "" {
 		return 0, nil
 	}
-	days, err := strconv.Atoi(value)
+	days, err := strconv.ParseInt(value, 10, 32)
 	if err != nil || days < 1 {
 		return 0, errors.New("days must be a positive integer")
 	}
