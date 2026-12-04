@@ -47,11 +47,14 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      # PLAINTEXT (localhost:9092) is for clients on the host,
+      # INTERNAL (kafka:29092) for containers in this compose network.
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,INTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,INTERNAL://kafka:29092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
@@ -86,6 +89,8 @@ services:
       - "3000:3000"
     depends_on:
       - prometheus
+      - loki
+      - jaeger
     volumes:
       - ./boilerplates/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./boilerplates/grafana/dashboard.json:/var/lib/grafana/dashboards/dashboard.json:ro
@@ -99,9 +104,134 @@ services:
       - "16686:16686"
       - "4317:4317"
 
+  loki:
+    image: grafana/loki
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+    volumes:
+      - loki_data:/loki
+
+  promtail:
+    image: grafana/promtail
+    command: -config.file=/etc/promtail/promtail.yml
+    depends_on:
+      - loki
+    volumes:
+      - ./boilerplates/promtail/promtail.yml:/etc/promtail/promtail.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  # Application services. They exit if a dependency is not ready yet;
+  # restart: on-failure retries until it is.
+  user:
+    build:
+      context: .
+      dockerfile: user/Dockerfile
+    env_file:
+      # Provides JWT_SECRET.
+      - path: ./user/.env
+        required: false
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-url_shortener}?sslmode=disable
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      ACCESS_TOKEN_TTL: 15m
+      REFRESH_TOKEN_TTL: 168h
+      USER_SERVICE_PORT: "50051"
+      METRICS_PORT: "9102"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    ports:
+      - "50051:50051"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+    restart: on-failure
+
+  url:
+    build:
+      context: .
+      dockerfile: url/Dockerfile
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+      MONGO_DB: url_shortener
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      USER_SERVICE_ADDR: user:50051
+      URL_SERVICE_PORT: "50052"
+      SHORT_URL_BASE: https://short.url
+      KAFKA_BROKERS: kafka:29092
+      METRICS_PORT: "9103"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    ports:
+      - "50052:50052"
+    depends_on:
+      mongo:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      user:
+        condition: service_started
+      jaeger:
+        condition: service_started
+    restart: on-failure
+
+  analytics:
+    build:
+      context: .
+      dockerfile: analytics/Dockerfile
+    environment:
+      KAFKA_BROKERS: kafka:29092
+      CLICKHOUSE_ADDR: clickhouse:9000
+      CLICKHOUSE_DB: analytics
+      CLICKHOUSE_USERNAME: analytics_user
+      CLICKHOUSE_PASSWORD: super-secret
+      URL_SERVICE_ADDR: url:50052
+      ANALYTICS_SERVICE_PORT: "50053"
+      METRICS_PORT: "9104"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    ports:
+      - "50053:50053"
+    depends_on:
+      kafka:
+        condition: service_started
+      clickhouse:
+        condition: service_started
+      url:
+        condition: service_started
+      jaeger:
+        condition: service_started
+    restart: on-failure
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    environment:
+      GATEWAY_PORT: "8080"
+      USER_SERVICE_ADDR: user:50051
+      URL_SERVICE_ADDR: url:50052
+      ANALYTICS_SERVICE_ADDR: analytics:50053
+      METRICS_PORT: "9101"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    ports:
+      - "8080:8080"
+    depends_on:
+      - user
+      - url
+      - analytics
+      - jaeger
+    restart: on-failure
+
 volumes:
   postgres_data:
   mongo_data:
   clickhouse_data:
   prometheus_data:
   grafana_data:
+  loki_data:

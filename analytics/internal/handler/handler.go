@@ -3,7 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 
 	"github.com/nikivavlt/url-shortener/analytics/internal/domain"
 	"github.com/nikivavlt/url-shortener/analytics/internal/service"
@@ -31,7 +31,7 @@ func (h *AnalyticsHandler) GetAnalytics(ctx context.Context, req *analytics_v1.G
 
 	analytics, err := h.svc.GetAnalytics(ctx, req.GetUserId(), req.GetShortCode(), int(req.GetDays()))
 	if err != nil {
-		return nil, toGRPCError(err)
+		return nil, toGRPCError(ctx, err)
 	}
 
 	resp := &analytics_v1.GetAnalyticsResponse{ShortCode: req.GetShortCode(), TotalClicks: analytics.TotalClicks}
@@ -48,14 +48,14 @@ func (h *AnalyticsHandler) GetAnalytics(ctx context.Context, req *analytics_v1.G
 	return resp, nil
 }
 
-func toGRPCError(err error) error {
+func toGRPCError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		return status.Error(codes.NotFound, "url not found")
 	case errors.Is(err, domain.ErrPermissionDenied):
 		return status.Error(codes.PermissionDenied, "you don't own this url")
 	default:
-		log.Printf("internal error: %v", err)
+		slog.ErrorContext(ctx, "internal error", "err", err)
 		return status.Error(codes.Internal, "internal error")
 	}
 }

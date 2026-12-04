@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/nikivavlt/url-shortener/url/internal/client"
 	"github.com/nikivavlt/url-shortener/url/internal/config"
 	"github.com/nikivavlt/url-shortener/url/internal/handler"
+	"github.com/nikivavlt/url-shortener/url/internal/logging"
 	"github.com/nikivavlt/url-shortener/url/internal/metrics"
 	"github.com/nikivavlt/url-shortener/url/internal/repository"
 	"github.com/nikivavlt/url-shortener/url/internal/service"
@@ -40,9 +42,11 @@ const linkCollectionName = "links"
 const quotaCollectionName = "user_quotas"
 
 func main() {
+	slog.SetDefault(logging.New("url"))
+
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("config: %v", err)
+		fatal("config", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -50,20 +54,20 @@ func main() {
 
 	shutdownTracing, err := tracing.Init(ctx, "url")
 	if err != nil {
-		log.Fatalf("tracing: %v", err)
+		fatal("tracing", err)
 	}
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := shutdownTracing(ctx); err != nil {
-			log.Printf("tracing shutdown: %v", err)
+			slog.Error("tracing shutdown", "err", err)
 		}
 	}()
 
 	// MongoDB
 	mongoClient, err := mongo.Connect(options.Client().ApplyURI(cfg.MongoURI))
 	if err != nil {
-		log.Fatalf("mongo connect: %v", err)
+		fatal("mongo connect", err)
 	}
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
@@ -72,24 +76,24 @@ func main() {
 	}()
 
 	if err := mongoClient.Ping(ctx, nil); err != nil {
-		log.Fatalf("mongo ping: %v", err)
+		fatal("mongo ping", err)
 	}
 
 	db := mongoClient.Database(cfg.MongoDB)
 	if err := initDB(ctx, db, linkCollectionName, quotaCollectionName); err != nil {
-		log.Fatalf("migrations: %v", err)
+		fatal("migrations", err)
 	}
 
 	// Redis
 	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr})
 	defer func() {
 		if err := rdb.Close(); err != nil {
-			log.Printf("failed to close redis client: %v", err)
+			slog.Error("failed to close redis client", "err", err)
 		}
 	}()
 
 	if err := rdb.Ping(ctx).Err(); err != nil {
-		log.Fatalf("redis ping: %v", err)
+		fatal("redis ping", err)
 	}
 
 	// Kafka
@@ -100,7 +104,7 @@ func main() {
 	}
 	defer func() {
 		if err := writer.Close(); err != nil {
-			log.Printf("failed to close kafka writer: %v", err)
+			slog.Error("failed to close kafka writer", "err", err)
 		}
 	}()
 
@@ -111,11 +115,11 @@ func main() {
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 	)
 	if err != nil {
-		log.Fatalf("user service client: %v", err)
+		fatal("user service client", err)
 	}
 	defer func() {
 		if err := userConn.Close(); err != nil {
-			log.Printf("failed to close user client: %v", err)
+			slog.Error("failed to close user client", "err", err)
 		}
 	}()
 
@@ -138,15 +142,15 @@ func main() {
 
 	lis, err := net.Listen("tcp", ":"+cfg.GRPCPort)
 	if err != nil {
-		log.Fatalf("listen: %v", err)
+		fatal("listen", err)
 	}
 
 	go func() {
-		log.Printf("url service listening on :%s", cfg.GRPCPort)
+		slog.Info("url service listening", "addr", ":"+cfg.GRPCPort)
 
 		if err := grpcServer.Serve(lis); err != nil &&
 			!errors.Is(err, grpc.ErrServerStopped) {
-			log.Fatalf("serve: %v", err)
+			fatal("serve", err)
 		}
 	}()
 
@@ -158,19 +162,19 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
-		log.Printf("url metrics listening on %s", metricsServer.Addr)
+		slog.Info("url metrics listening", "addr", metricsServer.Addr)
 		if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("metrics server error: %v", err)
+			slog.Error("metrics server error", "err", err)
 		}
 	}()
 
 	<-ctx.Done()
 
-	log.Println("shutting down...")
+	slog.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := metricsServer.Shutdown(shutdownCtx); err != nil {
-		log.Printf("metrics shutdown: %v", err)
+		slog.Error("metrics shutdown", "err", err)
 	}
 
 	done := make(chan struct{})
@@ -182,7 +186,13 @@ func main() {
 	select {
 	case <-done:
 	case <-time.After(shutdownTimeout):
-		log.Println("graceful shutdown timed out")
+		slog.Warn("graceful shutdown timed out")
 		grpcServer.Stop()
 	}
+}
+
+// fatal logs err and exits. Like log.Fatal, it skips deferred calls.
+func fatal(msg string, err error) {
+	slog.Error(msg, "err", err)
+	os.Exit(1)
 }

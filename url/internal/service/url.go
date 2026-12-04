@@ -170,11 +170,11 @@ func (s *URLService) DeleteURL(ctx context.Context, shortCode, userID string) er
 	defer cancel()
 
 	if err := s.cache.DelLink(cleanupCtx, shortCode); err != nil {
-		s.log.Error("stale redirect cache after delete", "short_code", shortCode, "err", err)
+		s.log.ErrorContext(cleanupCtx, "stale redirect cache after delete", "short_code", shortCode, "err", err)
 	}
 	if link.Available(s.now()) {
 		if err := s.repo.ReleaseQuota(cleanupCtx, userID); err != nil {
-			s.log.Error("release quota after delete", "user_id", userID, "err", err)
+			s.log.ErrorContext(cleanupCtx, "release quota after delete", "user_id", userID, "err", err)
 		}
 	}
 
@@ -221,7 +221,7 @@ func (s *URLService) Redirect(ctx context.Context, in domain.RedirectInput) (str
 	case err == nil:
 		// Cache hit - continue
 	case !errors.Is(err, domain.ErrCacheMiss):
-		s.log.Warn("redirect cache read failed", "short_code", in.ShortCode, "err", err)
+		s.log.WarnContext(ctx, "redirect cache read failed", "short_code", in.ShortCode, "err", err)
 		fallthrough
 	default:
 		link, err = s.repo.FindByShortCode(ctx, in.ShortCode)
@@ -244,7 +244,7 @@ func (s *URLService) Redirect(ctx context.Context, in domain.RedirectInput) (str
 		}
 
 		if err := s.cache.SetLink(ctx, in.ShortCode, link, ttl); err != nil {
-			s.log.Warn("redirect cache write failed", "short_code", in.ShortCode, "err", err)
+			s.log.WarnContext(ctx, "redirect cache write failed", "short_code", in.ShortCode, "err", err)
 		}
 	}
 
@@ -276,7 +276,7 @@ func (s *URLService) publishClickAsync(
 		defer cancel()
 
 		if err := s.broker.WriteMessages(ctx, event); err != nil {
-			s.log.Error("publish click event failed",
+			s.log.ErrorContext(ctx, "publish click event failed",
 				"short_code", event.ShortCode,
 				"err", err,
 			)
@@ -290,7 +290,7 @@ func (s *URLService) linksLimit(ctx context.Context, userID string) (int64, erro
 		return limit, nil
 	}
 	if !errors.Is(err, domain.ErrCacheMiss) {
-		s.log.Warn("limit cache read failed", "user_id", userID, "err", err)
+		s.log.WarnContext(ctx, "limit cache read failed", "user_id", userID, "err", err)
 	}
 
 	limit, err = s.users.GetLimit(ctx, userID)
@@ -299,7 +299,7 @@ func (s *URLService) linksLimit(ctx context.Context, userID string) (int64, erro
 	}
 
 	if err := s.cache.SetLimit(ctx, userID, limit, limitCacheTTL); err != nil {
-		s.log.Warn("limit cache write failed", "user_id", userID, "err", err)
+		s.log.WarnContext(ctx, "limit cache write failed", "user_id", userID, "err", err)
 	}
 	return limit, nil
 }
@@ -362,7 +362,7 @@ func (s *URLService) compensate(ctx context.Context, userID string) {
 	defer cancel()
 
 	if err := s.repo.ReleaseQuota(ctx, userID); err != nil {
-		s.log.Error("quota compensation failed", "user_id", userID, "err", err)
+		s.log.ErrorContext(ctx, "quota compensation failed", "user_id", userID, "err", err)
 	}
 }
 

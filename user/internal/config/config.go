@@ -1,7 +1,9 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"time"
 
@@ -22,7 +24,7 @@ type Config struct {
 
 // Load loads the application configuration from the .env file and environment variables.
 func Load() (*Config, error) {
-	if err := godotenv.Load("user/.env"); err != nil {
+	if err := godotenv.Load("user/.env"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("load .env: %w", err)
 	}
 

@@ -1,4 +1,3 @@
-// Package tracing configures OpenTelemetry tracing.
 package tracing
 
 import (

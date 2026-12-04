@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +16,7 @@ import (
 	"github.com/nikivavlt/url-shortener/user/internal/cache"
 	"github.com/nikivavlt/url-shortener/user/internal/config"
 	"github.com/nikivavlt/url-shortener/user/internal/handler"
+	"github.com/nikivavlt/url-shortener/user/internal/logging"
 	"github.com/nikivavlt/url-shortener/user/internal/metrics"
 	"github.com/nikivavlt/url-shortener/user/internal/postgre"
 	"github.com/nikivavlt/url-shortener/user/internal/redis"
@@ -29,40 +30,42 @@ import (
 )
 
 func main() {
+	slog.SetDefault(logging.New("user"))
+
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("config: %v", err)
+		fatal("config", err)
 	}
 
 	shutdownTracing, err := tracing.Init(context.Background(), "user")
 	if err != nil {
-		log.Fatalf("tracing: %v", err)
+		fatal("tracing", err)
 	}
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := shutdownTracing(ctx); err != nil {
-			log.Printf("tracing shutdown: %v", err)
+			slog.Error("tracing shutdown", "err", err)
 		}
 	}()
 
 	if err := runMigrations(cfg.DatabaseURL); err != nil {
-		log.Fatalf("migrations: %v", err)
+		fatal("migrations", err)
 	}
 
 	pool, err := postgre.NewPool(cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("postgres: %v", err)
+		fatal("postgres", err)
 	}
 	defer pool.Close()
 
 	rdb, err := redis.NewClient(cfg.RedisHost, cfg.RedisPort)
 	if err != nil {
-		log.Fatalf("redis: %v", err)
+		fatal("redis", err)
 	}
 	defer func() {
 		if cerr := rdb.Close(); cerr != nil {
-			log.Printf("redis close: %v", cerr)
+			slog.Error("redis close", "err", cerr)
 		}
 	}()
 
@@ -81,12 +84,12 @@ func main() {
 
 	lis, err := net.Listen("tcp", ":"+cfg.UserServicePort)
 	if err != nil {
-		log.Fatalf("listen: %v", err)
+		fatal("listen", err)
 	}
 	go func() {
-		log.Printf("user service listening on :%s", cfg.UserServicePort)
+		slog.Info("user service listening", "addr", ":"+cfg.UserServicePort)
 		if err := grpcServer.Serve(lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
-			log.Fatalf("serve: %v", err)
+			fatal("serve", err)
 		}
 	}()
 
@@ -98,11 +101,11 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
-		log.Printf("user metrics listening on %s", metricsServer.Addr)
+		slog.Info("user metrics listening", "addr", metricsServer.Addr)
 
 		if err := metricsServer.ListenAndServe(); err != nil &&
 			!errors.Is(err, http.ErrServerClosed) {
-			log.Printf("metrics server error: %v", err)
+			slog.Error("metrics server error", "err", err)
 		}
 	}()
 
@@ -110,14 +113,20 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 
-	log.Println("shutting down...")
+	slog.Info("shutting down")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	if err := metricsServer.Shutdown(ctx); err != nil {
-		log.Printf("metrics shutdown: %v", err)
+		slog.Error("metrics shutdown", "err", err)
 	}
 
 	grpcServer.GracefulStop()
+}
+
+// fatal logs err and exits. Like log.Fatal, it skips deferred calls.
+func fatal(msg string, err error) {
+	slog.Error(msg, "err", err)
+	os.Exit(1)
 }

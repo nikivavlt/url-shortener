@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/nikivavlt/url-shortener/analytics/internal/domain"
@@ -105,11 +105,10 @@ func (c *Consumer) readBatch(ctx context.Context) ([]domain.ClickEvent, []kafka.
 		var event domain.ClickEvent
 
 		if err := json.Unmarshal(msg.Value, &event); err != nil {
-			log.Printf(
-				"skip undecodable message partition=%d offset=%d: %v",
-				msg.Partition,
-				msg.Offset,
-				err,
+			slog.WarnContext(ctx, "skip undecodable message",
+				"partition", msg.Partition,
+				"offset", msg.Offset,
+				"err", err,
 			)
 			continue
 		}

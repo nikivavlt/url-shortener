@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/nikivavlt/url-shortener/analytics/internal/config"
 	"github.com/nikivavlt/url-shortener/analytics/internal/consumer"
 	"github.com/nikivavlt/url-shortener/analytics/internal/handler"
+	"github.com/nikivavlt/url-shortener/analytics/internal/logging"
 	"github.com/nikivavlt/url-shortener/analytics/internal/metrics"
 	"github.com/nikivavlt/url-shortener/analytics/internal/repository"
 	"github.com/nikivavlt/url-shortener/analytics/internal/service"
@@ -37,8 +39,11 @@ const (
 )
 
 func main() {
+	slog.SetDefault(logging.New("analytics"))
+
 	if err := run(); err != nil {
-		log.Fatal(err)
+		slog.Error("analytics service failed", "err", err)
+		os.Exit(1)
 	}
 }
 
@@ -59,7 +64,7 @@ func run() error {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := shutdownTracing(ctx); err != nil {
-			log.Printf("tracing shutdown: %v", err)
+			slog.Error("tracing shutdown", "err", err)
 		}
 	}()
 
@@ -70,7 +75,7 @@ func run() error {
 	}
 	defer func() {
 		if err := urlClient.Close(); err != nil {
-			log.Printf("failed to close url client: %v", err)
+			slog.Error("failed to close url client", "err", err)
 		}
 	}()
 
@@ -89,7 +94,7 @@ func run() error {
 	}
 	defer func() {
 		if err := conn.Close(); err != nil {
-			log.Printf("failed to close clickhouse connection: %v", err)
+			slog.Error("failed to close clickhouse connection", "err", err)
 		}
 	}()
 
@@ -116,7 +121,7 @@ func run() error {
 	})
 	defer func() {
 		if err := reader.Close(); err != nil {
-			log.Printf("failed to close kafka reader: %v", err)
+			slog.Error("failed to close kafka reader", "err", err)
 		}
 	}()
 
@@ -146,9 +151,9 @@ func run() error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
-		log.Printf("analytics metrics listening on %s", metricsServer.Addr)
+		slog.Info("analytics metrics listening", "addr", metricsServer.Addr)
 		if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("metrics server error: %v", err)
+			slog.Error("metrics server error", "err", err)
 		}
 	}()
 
@@ -162,14 +167,14 @@ func run() error {
 
 	serverErr := make(chan error, 1)
 	go func() {
-		log.Printf("analytics service listening on :%s", cfg.GRPCPort)
+		slog.Info("analytics service listening", "addr", ":"+cfg.GRPCPort)
 		serverErr <- grpcServer.Serve(lis)
 	}()
 
 	var runErr error
 	select {
 	case <-ctx.Done():
-		log.Println("shutting down...")
+		slog.Info("shutting down")
 	case err := <-serverErr:
 		runErr = fmt.Errorf("grpc serve: %w", err)
 	case <-consumerDone:
@@ -185,7 +190,7 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := metricsServer.Shutdown(shutdownCtx); err != nil {
-		log.Printf("metrics shutdown: %v", err)
+		slog.Error("metrics shutdown", "err", err)
 	}
 
 	grpcDone := make(chan struct{})
@@ -196,17 +201,17 @@ func run() error {
 
 	select {
 	case <-grpcDone:
-		log.Println("grpc server stopped gracefully")
+		slog.Info("grpc server stopped gracefully")
 	case <-shutdownCtx.Done():
-		log.Println("grpc graceful shutdown timed out")
+		slog.Warn("grpc graceful shutdown timed out")
 		grpcServer.Stop()
 	}
 
 	select {
 	case <-consumerDone:
-		log.Println("consumer stopped gracefully")
+		slog.Info("consumer stopped gracefully")
 	case <-shutdownCtx.Done():
-		log.Println("consumer shutdown timed out")
+		slog.Warn("consumer shutdown timed out")
 	}
 
 	return runErr

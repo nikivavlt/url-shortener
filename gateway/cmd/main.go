@@ -3,8 +3,9 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/nikivavlt/url-shortener/gateway/internal/client"
 	"github.com/nikivavlt/url-shortener/gateway/internal/config"
 	"github.com/nikivavlt/url-shortener/gateway/internal/handler"
+	"github.com/nikivavlt/url-shortener/gateway/internal/logging"
 	"github.com/nikivavlt/url-shortener/gateway/internal/middleware"
 	"github.com/nikivavlt/url-shortener/gateway/internal/tracing"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -21,50 +23,52 @@ import (
 const shutdownTimeout = 10 * time.Second
 
 func main() {
+	slog.SetDefault(logging.New("gateway"))
+
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("config: %v", err)
+		fatal("config", err)
 	}
 
 	shutdownTracing, err := tracing.Init(context.Background(), "gateway")
 	if err != nil {
-		log.Fatalf("tracing: %v", err)
+		fatal("tracing", err)
 	}
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := shutdownTracing(ctx); err != nil {
-			log.Printf("tracing shutdown: %v", err)
+			slog.Error("tracing shutdown", "err", err)
 		}
 	}()
 
 	userClient, err := client.DialUser(cfg.UserServiceAddr)
 	if err != nil {
-		log.Fatalf("user service client: %v", err)
+		fatal("user service client", err)
 	}
 	defer func() {
 		if err := userClient.Close(); err != nil {
-			log.Printf("failed to close user client: %v", err)
+			slog.Error("failed to close user client", "err", err)
 		}
 	}()
 
 	urlClient, err := client.DialURL(cfg.URLServiceAddr)
 	if err != nil {
-		log.Fatalf("url service client: %v", err)
+		fatal("url service client", err)
 	}
 	defer func() {
 		if err := urlClient.Close(); err != nil {
-			log.Printf("failed to close url client: %v", err)
+			slog.Error("failed to close url client", "err", err)
 		}
 	}()
 
 	analyticsClient, err := client.DialAnalytics(cfg.AnalyticsServiceAddr)
 	if err != nil {
-		log.Fatalf("analytics service client: %v", err)
+		fatal("analytics service client", err)
 	}
 	defer func() {
 		if err := analyticsClient.Close(); err != nil {
-			log.Printf("failed to close analytics client: %v", err)
+			slog.Error("failed to close analytics client", "err", err)
 		}
 	}()
 
@@ -91,30 +95,36 @@ func main() {
 
 	serverErrors := make(chan error, 1)
 	go func() {
-		log.Printf("gateway listening on %s", server.Addr)
+		slog.Info("gateway listening", "addr", server.Addr)
 		serverErrors <- server.ListenAndServe()
 	}()
 	go func() {
-		log.Printf("gateway metrics listening on %s", metricsServer.Addr)
+		slog.Info("gateway metrics listening", "addr", metricsServer.Addr)
 		if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("metrics server error: %v", err)
+			slog.Error("metrics server error", "err", err)
 		}
 	}()
 
 	select {
 	case err := <-serverErrors:
 		if !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("serve: %v", err)
+			fatal("serve", err)
 		}
 	case <-ctx.Done():
-		log.Println("shutting down...")
+		slog.Info("shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
-			log.Printf("graceful shutdown: %v", err)
+			slog.Error("graceful shutdown", "err", err)
 		}
 		if err := metricsServer.Shutdown(shutdownCtx); err != nil {
-			log.Printf("metrics shutdown: %v", err)
+			slog.Error("metrics shutdown", "err", err)
 		}
 	}
+}
+
+// fatal logs err and exits. Like log.Fatal, it skips deferred calls.
+func fatal(msg string, err error) {
+	slog.Error(msg, "err", err)
+	os.Exit(1)
 }
