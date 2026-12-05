@@ -1,3 +1,5 @@
+name: url-shortener
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -121,17 +123,13 @@ services:
       - ./boilerplates/promtail/promtail.yml:/etc/promtail/promtail.yml:ro
       - /var/run/docker.sock:/var/run/docker.sock
 
-  # Application services. They exit if a dependency is not ready yet;
-  # restart: on-failure retries until it is.
   user:
     build:
       context: .
       dockerfile: user/Dockerfile
-    env_file:
-      # Provides JWT_SECRET.
-      - path: ./user/.env
-        required: false
     environment:
+      # Development default; set JWT_SECRET in the shell to override.
+      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me}
       DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-url_shortener}?sslmode=disable
       REDIS_HOST: redis
       REDIS_PORT: "6379"
@@ -162,7 +160,7 @@ services:
       REDIS_PORT: "6379"
       USER_SERVICE_ADDR: user:50051
       URL_SERVICE_PORT: "50052"
-      SHORT_URL_BASE: https://short.url
+      SHORT_URL_BASE: http://localhost:8080
       KAFKA_BROKERS: kafka:29092
       METRICS_PORT: "9103"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
