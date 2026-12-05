@@ -33,10 +33,11 @@ import (
 )
 
 const (
-	shutdownTimeout = 10 * time.Second
-	batchSize       = 100
-	flushInterval   = 5 * time.Second
-	processTimeout  = 10 * time.Second
+	clickEventsTopic = "click_events"
+	shutdownTimeout  = 10 * time.Second
+	batchSize        = 100
+	flushInterval    = 5 * time.Second
+	processTimeout   = 10 * time.Second
 )
 
 func main() {
@@ -112,9 +113,13 @@ func run() error {
 	}
 
 	// Kafka
+	if err := ensureTopic(ctx, cfg.KafkaBrokers, clickEventsTopic); err != nil {
+		return fmt.Errorf("kafka topic: %w", err)
+	}
+
 	reader := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:  cfg.KafkaBrokers,
-		Topic:    "click_events",
+		Topic:    clickEventsTopic,
 		GroupID:  "analytics-service",
 		MinBytes: 1,
 		MaxBytes: 10 << 20,
@@ -223,4 +228,22 @@ func run() error {
 	}
 
 	return runErr
+}
+
+// ensureTopic creates topic if missing, so the reader gets a partition when it joins.
+func ensureTopic(ctx context.Context, brokers []string, topic string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	client := &kafka.Client{Addr: kafka.TCP(brokers...)}
+	resp, err := client.CreateTopics(ctx, &kafka.CreateTopicsRequest{
+		Topics: []kafka.TopicConfig{{Topic: topic, NumPartitions: 1, ReplicationFactor: 1}},
+	})
+	if err != nil {
+		return err
+	}
+	if err := resp.Errors[topic]; err != nil && !errors.Is(err, kafka.TopicAlreadyExists) {
+		return err
+	}
+	return nil
 }
