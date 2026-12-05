@@ -34,21 +34,21 @@ A redirect, end to end: the gateway receives `GET /{code}` and calls `url.Redire
 
 Observability, running alongside:
 
-| Signal | How it is collected | Where to look |
-|---|---|---|
-| Metrics | Prometheus scrapes `/metrics` on each service | Grafana dashboard "URL shortener observability" |
-| Traces | Each service sends spans over OTLP to Jaeger; trace context is passed between services in request headers | Jaeger UI, or Grafana → Explore → Jaeger |
-| Logs | Services write JSON logs with `trace_id` to stdout; Promtail ships container logs to Loki | Grafana → Explore → Loki; the "View trace" link opens the matching trace |
-| Profiles | `net/http/pprof` on each service's metrics port | `go tool pprof` (see [Profiling](#profiling)) |
+| Signal   | How it is collected                                                                                       | Where to look                                                            |
+| -------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Metrics  | Prometheus scrapes `/metrics` on each service                                                             | Grafana dashboard "URL shortener observability"                          |
+| Traces   | Each service sends spans over OTLP to Jaeger; trace context is passed between services in request headers | Jaeger UI, or Grafana → Explore → Jaeger                                 |
+| Logs     | Services write JSON logs with `trace_id` to stdout; Promtail ships container logs to Loki                 | Grafana → Explore → Loki; the "View trace" link opens the matching trace |
+| Profiles | `net/http/pprof` on each service's metrics port                                                           | `go tool pprof` (see [Profiling](#profiling))                            |
 
 ## Services
 
-| Service | Port | Responsibility | Storage |
-|---|---|---|---|
-| **gateway** | `8080` (REST) | Public HTTP API. Checks the access token for protected routes and forwards requests to the other services over gRPC. | none |
-| **user** | `50051` (gRPC) | Registration, login, logout, token refresh and session checks (JWT). Owns each user's link limit. | PostgreSQL (users, subscriptions), Redis (sessions) |
-| **url** | `50052` (gRPC) | Creates, lists and deletes short links, and resolves redirects. Enforces the user's link quota. Publishes a click event for every redirect. | MongoDB (links, quotas), Redis (link and limit cache), Kafka (producer) |
-| **analytics** | `50053` (gRPC) | Consumes click events and answers analytics queries: total clicks, clicks per day, top referers. Only the link's owner may see them. | Kafka (consumer), ClickHouse |
+| Service       | Port           | Responsibility                                                                                                                              | Storage                                                                 |
+| ------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **gateway**   | `8080` (REST)  | Public HTTP API. Checks the access token for protected routes and forwards requests to the other services over gRPC.                        | none                                                                    |
+| **user**      | `50051` (gRPC) | Registration, login, logout, token refresh and session checks (JWT). Owns each user's link limit.                                           | PostgreSQL (users, subscriptions), Redis (sessions)                     |
+| **url**       | `50052` (gRPC) | Creates, lists and deletes short links, and resolves redirects. Enforces the user's link quota. Publishes a click event for every redirect. | MongoDB (links, quotas), Redis (link and limit cache), Kafka (producer) |
+| **analytics** | `50053` (gRPC) | Consumes click events and answers analytics queries: total clicks, clicks per day, top referers. Only the link's owner may see them.        | Kafka (consumer), ClickHouse                                            |
 
 Each service also serves Prometheus metrics and pprof on an internal metrics port (gateway `9101`, user `9102`, url `9103`, analytics `9104`).
 
@@ -63,17 +63,17 @@ Each service also serves Prometheus metrics and pprof on an internal metrics por
 
 - **REST** (gateway, `http://localhost:8080`). Errors are returned as `{"error": "message"}`.
 
-  | Method | Path | Auth | Body / query | Success |
-  |---|---|---|---|---|
-  | `POST` | `/api/v1/auth/register` | | `{"email", "password"}` (password ≥ 8 characters) | `201` `{"user_id"}` |
-  | `POST` | `/api/v1/auth/login` | | `{"email", "password"}` | `200` `{"access_token", "refresh_token"}` |
-  | `POST` | `/api/v1/auth/refresh` | | `{"refresh_token"}` | `200` `{"access_token", "refresh_token"}` |
-  | `POST` | `/api/v1/auth/logout` | Bearer | | `200` |
-  | `POST` | `/api/v1/urls` | Bearer | `{"original_url", "expires_in"}` (`expires_in` in seconds, optional) | `201` `{"short_code", "short_url"}` |
-  | `GET` | `/api/v1/urls` | Bearer | `?limit=` (max 100) `&cursor=` | `200` `{"urls": [...], "next_cursor"}` |
-  | `DELETE` | `/api/v1/urls/{code}` | Bearer | | `204` |
-  | `GET` | `/api/v1/analytics/{code}` | Bearer | `?days=` (default 30, max 365) | `200` `{"total_clicks", "clicks_by_day", "top_referers"}` |
-  | `GET` | `/{code}` | | | `302` with `Location: <original URL>` |
+  | Method   | Path                       | Auth   | Body / query                                                         | Success                                                   |
+  | -------- | -------------------------- | ------ | -------------------------------------------------------------------- | --------------------------------------------------------- |
+  | `POST`   | `/api/v1/auth/register`    |        | `{"email", "password"}` (password ≥ 8 characters)                    | `201` `{"user_id"}`                                       |
+  | `POST`   | `/api/v1/auth/login`       |        | `{"email", "password"}`                                              | `200` `{"access_token", "refresh_token"}`                 |
+  | `POST`   | `/api/v1/auth/refresh`     |        | `{"refresh_token"}`                                                  | `200` `{"access_token", "refresh_token"}`                 |
+  | `POST`   | `/api/v1/auth/logout`      | Bearer |                                                                      | `200`                                                     |
+  | `POST`   | `/api/v1/urls`             | Bearer | `{"original_url", "expires_in"}` (`expires_in` in seconds, optional) | `201` `{"short_code", "short_url"}`                       |
+  | `GET`    | `/api/v1/urls`             | Bearer | `?limit=` (max 100) `&cursor=`                                       | `200` `{"urls": [...], "next_cursor"}`                    |
+  | `DELETE` | `/api/v1/urls/{code}`      | Bearer |                                                                      | `204`                                                     |
+  | `GET`    | `/api/v1/analytics/{code}` | Bearer | `?days=` (default 30, max 365)                                       | `200` `{"total_clicks", "clicks_by_day", "top_referers"}` |
+  | `GET`    | `/{code}`                  |        |                                                                      | `302` with `Location: <original URL>`                     |
 
   "Bearer" means the header `Authorization: Bearer <access_token>`.
 
@@ -134,11 +134,11 @@ If a request returns `503` or `502` right after startup, a service is still star
 
 ### 3. Look inside
 
-| Tool | URL | Notes |
-|---|---|---|
-| Grafana | http://localhost:3000 | Login `admin` / `admin`. Dashboard: Dashboards → "URL shortener observability". Logs: Explore → Loki, e.g. `{container="/url-shortener-url-1"}` |
-| Jaeger | http://localhost:16686 | Pick service `gateway` and click "Find Traces" to see a request across all services |
-| Prometheus | http://localhost:9090 | Raw metrics and scrape targets |
+| Tool       | URL                    | Notes                                                                                                                                           |
+| ---------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Grafana    | http://localhost:3000  | Login `admin` / `admin`. Dashboard: Dashboards → "URL shortener observability". Logs: Explore → Loki, e.g. `{container="/url-shortener-url-1"}` |
+| Jaeger     | http://localhost:16686 | Pick service `gateway` and click "Find Traces" to see a request across all services                                                             |
+| Prometheus | http://localhost:9090  | Raw metrics and scrape targets                                                                                                                  |
 
 ### 4. Stop
 
@@ -181,6 +181,9 @@ Run from the repository root. Each service reads `<service>/.env` (not committed
 ### Load test
 
 [`load/script.js`](load/script.js) runs 100 virtual users for 30 seconds; each registers, logs in, creates 10 links and follows each one.
+
+Grafana dashboard:
+<img width="1214" height="747" alt="Screenshot 2026-12-05 at 15 03 45" src="https://github.com/user-attachments/assets/d1a9057f-cbdd-42d2-8615-0461cf9185bc" />
 
 ```bash
 k6 run load/script.js
