@@ -2,12 +2,14 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 )
 
+// NewClient creates and verifies a Redis client connection.
 func NewClient(host, port string) (*redis.Client, error) {
 	client := redis.NewClient(&redis.Options{
 		Addr: host + ":" + port,
@@ -17,7 +19,13 @@ func NewClient(host, port string) (*redis.Client, error) {
 	defer cancel()
 
 	if err := client.Ping(ctx).Err(); err != nil {
-		client.Close()
+		if closeErr := client.Close(); closeErr != nil {
+			return nil, errors.Join(
+				fmt.Errorf("redis ping: %w", err),
+				fmt.Errorf("close Redis client: %w", closeErr),
+			)
+		}
+
 		return nil, fmt.Errorf("redis ping: %w", err)
 	}
 

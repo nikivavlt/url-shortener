@@ -45,18 +45,22 @@ type analyticsClient interface {
 	GetAnalytics(ctx context.Context, request *analyticsv1.GetAnalyticsRequest) (*analyticsv1.GetAnalyticsResponse, error)
 }
 
+// Handler handles HTTP requests for authentication, URL management, redirects, and analytics.
 type Handler struct {
 	users     userClient
 	urls      urlClient
 	analytics analyticsClient
 }
 
+// New creates a new HTTP handler with the provided service clients.
 func New(users userClient, urls urlClient, analytics analyticsClient) *Handler {
 	return &Handler{users: users, urls: urls, analytics: analytics}
 }
 
+// Router configures and returns the HTTP router with the provided authentication middleware.
 func (h *Handler) Router(auth func(http.Handler) http.Handler) http.Handler {
 	r := chi.NewRouter()
+	r.Use(middleware.HTTPMetrics)
 	r.Post("/api/v1/auth/register", h.register)
 	r.Post("/api/v1/auth/login", h.login)
 	r.Post("/api/v1/auth/refresh", h.refresh)
@@ -276,7 +280,7 @@ func pageLimit(value string) (int32, error) {
 	if value == "" {
 		return defaultPageSize, nil
 	}
-	limit, err := strconv.Atoi(value)
+	limit, err := strconv.ParseInt(value, 10, 32)
 	if err != nil || limit < 1 {
 		return 0, errors.New("limit must be a positive integer")
 	}
@@ -291,7 +295,7 @@ func daysParam(value string) (int32, error) {
 	if value == "" {
 		return 0, nil
 	}
-	days, err := strconv.Atoi(value)
+	days, err := strconv.ParseInt(value, 10, 32)
 	if err != nil || days < 1 {
 		return 0, errors.New("days must be a positive integer")
 	}

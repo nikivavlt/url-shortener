@@ -3,19 +3,24 @@ package repository
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/nikivavlt/url-shortener/analytics/internal/domain"
+	"github.com/nikivavlt/url-shortener/analytics/internal/metrics"
 )
 
+// AnalyticsRepository stores and queries click events in ClickHouse.
 type AnalyticsRepository struct {
 	conn driver.Conn
 }
 
+// New creates an AnalyticsRepository using the given ClickHouse connection.
 func New(conn driver.Conn) *AnalyticsRepository {
 	return &AnalyticsRepository{conn: conn}
 }
 
+// Init creates the click_events table if it does not exist.
 func (r *AnalyticsRepository) Init(ctx context.Context) error {
 	q := `
 		CREATE TABLE IF NOT EXISTS click_events (
@@ -36,7 +41,13 @@ func (r *AnalyticsRepository) Init(ctx context.Context) error {
 	return nil
 }
 
+// InsertBatch inserts click events in a single batch.
 func (r *AnalyticsRepository) InsertBatch(ctx context.Context, events []domain.ClickEvent) error {
+	started := time.Now()
+	defer func() {
+		metrics.ClickHouseBatchInsertDuration.Observe(time.Since(started).Seconds())
+	}()
+
 	if len(events) == 0 {
 		return nil
 	}
@@ -61,6 +72,7 @@ func (r *AnalyticsRepository) InsertBatch(ctx context.Context, events []domain.C
 	return nil
 }
 
+// GetAnalytics returns total clicks, clicks per day and the top 10 referers for a short code over the last days days.
 func (r *AnalyticsRepository) GetAnalytics(ctx context.Context, shortCode string, days int) (*domain.Analytics, error) {
 	res := &domain.Analytics{}
 
@@ -79,7 +91,7 @@ func (r *AnalyticsRepository) GetAnalytics(ctx context.Context, shortCode string
 	if err != nil {
 		return nil, fmt.Errorf("query by day: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		day := domain.DayCount{}
@@ -102,7 +114,7 @@ func (r *AnalyticsRepository) GetAnalytics(ctx context.Context, shortCode string
 	if err != nil {
 		return nil, fmt.Errorf("query referers: %w", err)
 	}
-	defer refRows.Close()
+	defer func() { _ = refRows.Close() }()
 
 	for refRows.Next() {
 		rc := domain.RefererCount{}

@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.1"
+
+      - name: Validate workspace
+        run: go work sync && go work edit -json
+
+  lint:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        module: [user, url, gateway, analytics]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.1"
+
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.13.2
+          working-directory: ${{ matrix.module }}
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        module: [user, url, gateway, analytics]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.1"
+
+      - name: Run tests
+        working-directory: ${{ matrix.module }}
+        run: go test -race -v ./...
+
+  build:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+
+    strategy:
+      matrix:
+        service: [user, url, gateway, analytics]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            -f ${{ matrix.service }}/Dockerfile \
+            -t url-shortener/${{ matrix.service }} .

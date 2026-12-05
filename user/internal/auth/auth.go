@@ -12,6 +12,7 @@ import (
 
 const issuer = "url-shortener-user"
 
+// ErrInvalidToken indicates that a JWT is invalid or has an unexpected token type.
 var ErrInvalidToken = errors.New("invalid token")
 
 type tokenClaims struct {
@@ -20,12 +21,14 @@ type tokenClaims struct {
 	jwt.RegisteredClaims
 }
 
+// Auth provides password hashing and JWT authentication operations.
 type Auth struct {
 	secret     []byte
 	accessTTL  time.Duration
 	refreshTTL time.Duration
 }
 
+// New creates a new Auth instance with the provided JWT secret and token lifetimes.
 func New(secret string, accessTTL, refreshTTL time.Duration) *Auth {
 	return &Auth{
 		secret:     []byte(secret),
@@ -34,6 +37,7 @@ func New(secret string, accessTTL, refreshTTL time.Duration) *Auth {
 	}
 }
 
+// HashPassword generates a bcrypt hash of the provided password.
 func (a *Auth) HashPassword(password string) (string, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -42,10 +46,12 @@ func (a *Auth) HashPassword(password string) (string, error) {
 	return string(hash), nil
 }
 
+// ComparePassword compares a password with its bcrypt hash.
 func (a *Auth) ComparePassword(hash, password string) error {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
 }
 
+// Sign generates a signed JWT for the specified user, session, and token type.
 func (a *Auth) Sign(userID, sid string, tokenType service.TokenType) (string, error) {
 	var ttl time.Duration
 	switch tokenType {
@@ -77,6 +83,8 @@ func (a *Auth) Sign(userID, sid string, tokenType service.TokenType) (string, er
 	return signed, nil
 }
 
+// Parse validates a JWT and returns its user ID and session ID.
+// It also verifies the expected token type and issuer.
 func (a *Auth) Parse(token string, tokenType service.TokenType) (userID string, sid string, err error) {
 	var claims tokenClaims
 

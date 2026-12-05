@@ -17,7 +17,7 @@ import (
 func TestGatewayRESTScenario(t *testing.T) {
 	users := &stubUsers{}
 	urls := &stubURLs{}
-	router := New(users, urls).Router(middleware.NewAuth(users))
+	router := New(users, urls, nil).Router(middleware.NewAuth(users))
 
 	response := serve(router, http.MethodPost, "/api/v1/auth/register", `{"email":"test@example.com","password":"password123"}`, "")
 	if response.Code != http.StatusCreated {
@@ -82,7 +82,7 @@ func TestGatewayRESTScenario(t *testing.T) {
 func TestProtectedRouteRejectsMissingBearerToken(t *testing.T) {
 	users := &stubUsers{}
 	urls := &stubURLs{}
-	response := serve(New(users, urls).Router(middleware.NewAuth(users)), http.MethodPost, "/api/v1/urls", `{"original_url":"https://example.com"}`, "")
+	response := serve(New(users, urls, nil).Router(middleware.NewAuth(users)), http.MethodPost, "/api/v1/urls", `{"original_url":"https://example.com"}`, "")
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusUnauthorized)
 	}

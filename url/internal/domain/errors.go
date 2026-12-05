@@ -2,6 +2,7 @@ package domain
 
 import "errors"
 
+// Errors returned by the URL service.
 var (
 	ErrInvalidArgument        = errors.New("invalid argument")
 	ErrLinkNotFound           = errors.New("link not found")

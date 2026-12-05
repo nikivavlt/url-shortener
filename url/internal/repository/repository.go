@@ -24,15 +24,18 @@ type linkDoc struct {
 	IsActive    bool          `bson:"is_active"`
 }
 
+// URLRepository stores links and per-user link quotas in MongoDB.
 type URLRepository struct {
 	links  *mongo.Collection
 	quotas *mongo.Collection
 }
 
+// New creates a URLRepository using the links and quotas collections.
 func New(links, quotas *mongo.Collection) *URLRepository {
 	return &URLRepository{links: links, quotas: quotas}
 }
 
+// Insert stores a new link and sets its ID. It returns domain.ErrShortCodeTaken if the short code is already in use.
 func (r *URLRepository) Insert(ctx context.Context, link *domain.Link) error {
 	doc := toDoc(link)
 	doc.ID = bson.NewObjectID()
@@ -48,6 +51,7 @@ func (r *URLRepository) Insert(ctx context.Context, link *domain.Link) error {
 	return nil
 }
 
+// FindByShortCode returns the link with the given short code, or domain.ErrLinkNotFound.
 func (r *URLRepository) FindByShortCode(ctx context.Context, shortCode string) (*domain.Link, error) {
 	var doc linkDoc
 	err := r.links.FindOne(ctx, bson.D{{Key: "short_code", Value: shortCode}}).Decode(&doc)
@@ -60,6 +64,7 @@ func (r *URLRepository) FindByShortCode(ctx context.Context, shortCode string) (
 	return fromDoc(doc), nil
 }
 
+// DeleteByOwner deletes a link owned by userID and reports whether one was deleted.
 func (r *URLRepository) DeleteByOwner(ctx context.Context, shortCode, userID string) (bool, error) {
 	res, err := r.links.DeleteOne(ctx, bson.D{
 		{Key: "short_code", Value: shortCode},
@@ -71,6 +76,7 @@ func (r *URLRepository) DeleteByOwner(ctx context.Context, shortCode, userID str
 	return res.DeletedCount == 1, nil
 }
 
+// CountActive counts a user's links that are active and not expired at now.
 func (r *URLRepository) CountActive(ctx context.Context, userID string, now time.Time) (int64, error) {
 	n, err := r.links.CountDocuments(ctx, bson.D{
 		{Key: "user_id", Value: userID},
@@ -86,6 +92,7 @@ func (r *URLRepository) CountActive(ctx context.Context, userID string, now time
 	return n, nil
 }
 
+// ListByUser returns up to limit of a user's links in ID order, starting after afterID.
 func (r *URLRepository) ListByUser(ctx context.Context, userID, afterID string, limit int) ([]*domain.Link, error) {
 	filter := bson.D{{Key: "user_id", Value: userID}}
 	if afterID != "" {
@@ -142,6 +149,7 @@ func fromDoc(d linkDoc) *domain.Link {
 	}
 }
 
+// QuotaExists reports whether a quota record exists for the user.
 func (r *URLRepository) QuotaExists(ctx context.Context, userID string) (bool, error) {
 	err := r.quotas.FindOne(ctx, bson.D{{Key: "_id", Value: userID}},
 		options.FindOne().SetProjection(bson.D{{Key: "_id", Value: 1}})).Err()
@@ -154,6 +162,7 @@ func (r *URLRepository) QuotaExists(ctx context.Context, userID string) (bool, e
 	return true, nil
 }
 
+// SeedQuota creates the quota record for a user with the given usage, unless one already exists.
 func (r *URLRepository) SeedQuota(ctx context.Context, userID string, used int64) error {
 	_, err := r.quotas.UpdateOne(ctx,
 		bson.D{{Key: "_id", Value: userID}},
@@ -169,6 +178,7 @@ func (r *URLRepository) SeedQuota(ctx context.Context, userID string, used int64
 	return nil
 }
 
+// ReserveQuota increments a user's quota usage, or returns domain.ErrLimitExceeded if the limit is reached.
 func (r *URLRepository) ReserveQuota(ctx context.Context, userID string, limit int64) error {
 	if limit <= 0 {
 		return domain.ErrLimitExceeded
@@ -193,6 +203,7 @@ func (r *URLRepository) ReserveQuota(ctx context.Context, userID string, limit i
 	return nil
 }
 
+// ReleaseQuota decrements a user's quota usage, never going below zero.
 func (r *URLRepository) ReleaseQuota(ctx context.Context, userID string) error {
 	_, err := r.quotas.UpdateOne(ctx,
 		bson.D{
@@ -210,6 +221,7 @@ func (r *URLRepository) ReleaseQuota(ctx context.Context, userID string) error {
 	return nil
 }
 
+// LowerQuotaTo lowers a user's quota usage to actual if it is currently higher.
 func (r *URLRepository) LowerQuotaTo(ctx context.Context, userID string, actual int64) error {
 	_, err := r.quotas.UpdateOne(ctx,
 		bson.D{{Key: "_id", Value: userID}},

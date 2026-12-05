@@ -5,22 +5,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/nikivavlt/url-shortener/analytics/internal/domain"
+	"github.com/nikivavlt/url-shortener/analytics/internal/metrics"
 	"github.com/segmentio/kafka-go"
 )
 
+// Repository stores batches of click events.
 type Repository interface {
 	InsertBatch(ctx context.Context, events []domain.ClickEvent) error
 }
 
+// Reader fetches and commits Kafka messages.
 type Reader interface {
 	FetchMessage(ctx context.Context) (kafka.Message, error)
 	CommitMessages(ctx context.Context, msgs ...kafka.Message) error
 }
 
+// Consumer reads click events from Kafka and stores them in batches.
 type Consumer struct {
 	reader         Reader
 	repo           Repository
@@ -29,6 +33,7 @@ type Consumer struct {
 	processTimeout time.Duration
 }
 
+// New creates a Consumer that flushes after batchSize events or flushInterval, whichever comes first.
 func New(
 	reader Reader,
 	repo Repository,
@@ -45,6 +50,7 @@ func New(
 	}
 }
 
+// Run consumes and stores click events until ctx is canceled.
 func (c *Consumer) Run(ctx context.Context) error {
 	for {
 		if ctx.Err() != nil {
@@ -99,11 +105,10 @@ func (c *Consumer) readBatch(ctx context.Context) ([]domain.ClickEvent, []kafka.
 		var event domain.ClickEvent
 
 		if err := json.Unmarshal(msg.Value, &event); err != nil {
-			log.Printf(
-				"skip undecodable message partition=%d offset=%d: %v",
-				msg.Partition,
-				msg.Offset,
-				err,
+			slog.WarnContext(ctx, "skip undecodable message",
+				"partition", msg.Partition,
+				"offset", msg.Offset,
+				"err", err,
 			)
 			continue
 		}
@@ -127,6 +132,8 @@ func (c *Consumer) processBatch(events []domain.ClickEvent, messages []kafka.Mes
 	if err := c.reader.CommitMessages(ctx, messages...); err != nil {
 		return fmt.Errorf("commit kafka messages: %w", err)
 	}
+
+	metrics.KafkaMessagesConsumedTotal.Add(float64(len(messages)))
 
 	return nil
 }

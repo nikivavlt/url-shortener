@@ -11,6 +11,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// Config holds the URL service configuration.
 type Config struct {
 	MongoURI        string
 	MongoDB         string
@@ -19,8 +20,10 @@ type Config struct {
 	GRPCPort        string
 	ShortURLBase    string
 	KafkaBrokers    []string
+	MetricsPort     string
 }
 
+// Load reads the configuration from the environment and url/.env, failing if any required variable is missing.
 func Load() (*Config, error) {
 	if err := godotenv.Load("url/.env"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("load .env: %w", err)
@@ -42,6 +45,7 @@ func Load() (*Config, error) {
 		GRPCPort:        get("URL_SERVICE_PORT"),
 		ShortURLBase:    get("SHORT_URL_BASE"),
 		KafkaBrokers:    splitBrokers(get("KAFKA_BROKERS")),
+		MetricsPort:     get("METRICS_PORT"),
 	}
 	redisHost, redisPort := get("REDIS_HOST"), get("REDIS_PORT")
 

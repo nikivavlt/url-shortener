@@ -14,15 +14,18 @@ import (
 
 const defaultTimeout = 2 * time.Second
 
+// UserClient provides access to the user gRPC service.
 type UserClient struct {
 	api     userv1.UserServiceClient
 	timeout time.Duration
 }
 
+// New creates a UserClient using an existing API client.
 func New(api userv1.UserServiceClient) *UserClient {
 	return &UserClient{api: api, timeout: defaultTimeout}
 }
 
+// GetLimit retrieves the maximum number of links a user may have.
 func (c *UserClient) GetLimit(ctx context.Context, userID string) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
