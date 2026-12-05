@@ -1,13 +1,13 @@
 # --- build ---
 FROM golang:1.27.1-alpine AS build
 WORKDIR /src
-COPY go.work go.work.sum ./
-COPY integration/ ./integration
-COPY url/ ./url/
-COPY gateway/ ./gateway/
-COPY analytics/ ./analytics/
+
+COPY shared/go.mod shared/go.sum ./shared/
+COPY url/go.mod url/go.sum ./url/
+RUN go work init ./shared ./url && cd url && go mod download
+
 COPY shared/ ./shared/
-COPY user/ ./user/
+COPY url/ ./url/
 RUN cd url && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /bin/app ./cmd
 
 # --- run ---
