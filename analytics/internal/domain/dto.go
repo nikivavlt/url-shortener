@@ -13,6 +13,7 @@ var (
 
 // ClickEvent is a single redirect of a short link.
 type ClickEvent struct {
+	EventID   string    `json:"-"`
 	ShortCode string    `json:"short_code"`
 	UserID    string    `json:"user_id"`
 	ClickedAt time.Time `json:"clicked_at"`

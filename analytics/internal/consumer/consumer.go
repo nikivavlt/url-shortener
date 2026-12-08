@@ -113,6 +113,7 @@ func (c *Consumer) readBatch(ctx context.Context) ([]domain.ClickEvent, []kafka.
 			continue
 		}
 
+		event.EventID = fmt.Sprintf("%s/%d/%d", msg.Topic, msg.Partition, msg.Offset)
 		events = append(events, event)
 	}
 

@@ -97,8 +97,10 @@ func (r *fakeRepo) inserted() [][]domain.ClickEvent {
 
 func validMsg(offset int64, code string) kafka.Message {
 	return kafka.Message{
-		Offset: offset,
-		Value:  []byte(`{"short_code":"` + code + `","user_id":"u1","clicked_at":"2026-11-26T10:00:00Z","ip":"1.2.3.4","user_agent":"ua","referer":"r"}`),
+		Topic:     "click_events",
+		Partition: 0,
+		Offset:    offset,
+		Value:     []byte(`{"short_code":"` + code + `","user_id":"u1","clicked_at":"2026-11-26T10:00:00Z","ip":"1.2.3.4","user_agent":"ua","referer":"r"}`),
 	}
 }
 
@@ -217,6 +219,60 @@ func TestRun_CommitFailureReturnsError(t *testing.T) {
 
 	if !errors.Is(err, errBoom) {
 		t.Fatalf("Run returned %v, want errBoom", err)
+	}
+}
+
+func TestRun_EventIDFromKafkaCoordinates(t *testing.T) {
+	msg := validMsg(42, "a")
+	msg.Partition = 3
+	reader, repo, _ := newFakes(msg)
+	stop := start(t, New(reader, repo, 1, time.Hour, time.Second))
+
+	waitFor(t, func() bool { return len(reader.commits()) == 1 })
+	if err := stop(); err != nil {
+		t.Fatalf("Run returned %v, want nil", err)
+	}
+
+	got := repo.inserted()
+	if len(got) != 1 || len(got[0]) != 1 {
+		t.Fatalf("inserted batches = %+v, want one batch of 1", got)
+	}
+	if want := "click_events/3/42"; got[0][0].EventID != want {
+		t.Fatalf("EventID = %q, want %q", got[0][0].EventID, want)
+	}
+}
+
+// After a failed commit Kafka redelivers the same messages; they must get the
+// same event IDs so ClickHouse can deduplicate the second insert.
+func TestRun_RedeliveryAfterCommitFailureKeepsEventIDs(t *testing.T) {
+	msgs := []kafka.Message{validMsg(1, "a"), validMsg(2, "b")}
+
+	reader, repo, _ := newFakes(msgs...)
+	reader.commitErr = errBoom
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := New(reader, repo, 2, time.Hour, time.Second).Run(ctx); !errors.Is(err, errBoom) {
+		t.Fatalf("first Run returned %v, want errBoom", err)
+	}
+
+	// Simulate restart: a fresh reader redelivers the uncommitted messages.
+	redelivered := &fakeReader{queue: msgs, log: repo.log}
+	stop := start(t, New(redelivered, repo, 2, time.Hour, time.Second))
+	waitFor(t, func() bool { return len(redelivered.commits()) == 1 })
+	if err := stop(); err != nil {
+		t.Fatalf("second Run returned %v, want nil", err)
+	}
+
+	got := repo.inserted()
+	if len(got) != 2 {
+		t.Fatalf("inserted %d batches, want 2 (original + redelivery)", len(got))
+	}
+	for i := range got[0] {
+		if got[0][i].EventID == "" || got[0][i].EventID != got[1][i].EventID {
+			t.Fatalf("event %d: IDs %q and %q, want equal and non-empty",
+				i, got[0][i].EventID, got[1][i].EventID)
+		}
 	}
 }
 

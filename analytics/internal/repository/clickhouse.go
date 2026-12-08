@@ -24,6 +24,7 @@ func New(conn driver.Conn) *AnalyticsRepository {
 func (r *AnalyticsRepository) Init(ctx context.Context) error {
 	q := `
 		CREATE TABLE IF NOT EXISTS click_events (
+			event_id String,
 			short_code String,
 			user_id String,
 			clicked_at DateTime,
@@ -31,9 +32,9 @@ func (r *AnalyticsRepository) Init(ctx context.Context) error {
 			user_agent String,
 			referer String
 		)
-		ENGINE = MergeTree()
+		ENGINE = ReplacingMergeTree()
 		PARTITION BY toYYYYMM(clicked_at)
-		ORDER BY (short_code, clicked_at)
+		ORDER BY (short_code, clicked_at, event_id)
 	`
 	if err := r.conn.Exec(ctx, q); err != nil {
 		return fmt.Errorf("create click_events table: %w", err)
@@ -53,13 +54,13 @@ func (r *AnalyticsRepository) InsertBatch(ctx context.Context, events []domain.C
 	}
 
 	batch, err := r.conn.PrepareBatch(ctx,
-		"INSERT INTO click_events (short_code, user_id, clicked_at, ip, user_agent, referer)")
+		"INSERT INTO click_events (event_id, short_code, user_id, clicked_at, ip, user_agent, referer)")
 	if err != nil {
 		return fmt.Errorf("prepare batch: %w", err)
 	}
 
 	for _, e := range events {
-		if err := batch.Append(e.ShortCode, e.UserID, e.ClickedAt, e.IP, e.UserAgent, e.Referer); err != nil {
+		if err := batch.Append(e.EventID, e.ShortCode, e.UserID, e.ClickedAt, e.IP, e.UserAgent, e.Referer); err != nil {
 			_ = batch.Abort()
 			return fmt.Errorf("append to batch: %w", err)
 		}
@@ -77,14 +78,14 @@ func (r *AnalyticsRepository) GetAnalytics(ctx context.Context, shortCode string
 	res := &domain.Analytics{}
 
 	if err := r.conn.QueryRow(ctx, `
-	SELECT toInt64(count()) FROM click_events WHERE short_code = ? AND clicked_at >= now() - INTERVAL ? DAY`, shortCode, days,
+	SELECT toInt64(count()) FROM click_events FINAL WHERE short_code = ? AND clicked_at >= now() - INTERVAL ? DAY`, shortCode, days,
 	).Scan(&res.TotalClicks); err != nil {
 		return nil, fmt.Errorf("query total: %w", err)
 	}
 
 	rows, err := r.conn.Query(ctx,
 		`SELECT toDate(clicked_at) AS d, toInt64(count()) AS c
-		FROM click_events
+		FROM click_events FINAL
 		WHERE short_code = ? AND clicked_at >= now() - INTERVAL ? DAY
 		GROUP BY d ORDER BY d DESC`, shortCode, days,
 	)
@@ -108,7 +109,7 @@ func (r *AnalyticsRepository) GetAnalytics(ctx context.Context, shortCode string
 
 	refRows, err := r.conn.Query(ctx, `
 		SELECT referer, toInt64(count()) AS c
-		FROM click_events
+		FROM click_events FINAL
 		WHERE short_code = ? AND clicked_at >= now() - INTERVAL ? DAY
 		GROUP BY referer ORDER BY c DESC LIMIT 10`, shortCode, days)
 	if err != nil {
