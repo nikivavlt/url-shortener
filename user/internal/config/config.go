@@ -1,13 +1,16 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"time"
 
 	"github.com/joho/godotenv"
 )
 
+// Config holds the application configuration loaded from environment variables.
 type Config struct {
 	DatabaseURL     string
 	RedisHost       string
@@ -16,10 +19,12 @@ type Config struct {
 	AccessTokenTTL  time.Duration
 	RefreshTokenTTL time.Duration
 	UserServicePort string
+	MetricsPort     string
 }
 
+// Load loads the application configuration from the .env file and environment variables.
 func Load() (*Config, error) {
-	if err := godotenv.Load("user/.env"); err != nil {
+	if err := godotenv.Load("user/.env"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("load .env: %w", err)
 	}
 
@@ -58,6 +63,11 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	metricsPort, err := envString("METRICS_PORT")
+	if err != nil {
+		return nil, err
+	}
+
 	return &Config{
 		DatabaseURL:     databaseURL,
 		RedisHost:       redisHost,
@@ -66,6 +76,7 @@ func Load() (*Config, error) {
 		AccessTokenTTL:  accessTokenTTL,
 		RefreshTokenTTL: refreshTokenTTL,
 		UserServicePort: userServicePort,
+		MetricsPort:     metricsPort,
 	}, nil
 }
 

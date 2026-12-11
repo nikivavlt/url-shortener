@@ -15,10 +15,12 @@ import (
 func linkKey(code string) string    { return "link:" + code }
 func limitKey(userID string) string { return "limit:" + userID }
 
+// Cache stores links and user link limits in Redis.
 type Cache struct {
 	rdb redis.UniversalClient
 }
 
+// New creates a Cache backed by the given Redis client.
 func New(rdb redis.UniversalClient) *Cache {
 	return &Cache{rdb: rdb}
 }
@@ -34,6 +36,7 @@ type cachedLink struct {
 	IsActive    bool       `json:"is_active"`
 }
 
+// GetLink returns the cached link for a short code, or domain.ErrCacheMiss if it is not cached.
 func (c *Cache) GetLink(
 	ctx context.Context,
 	shortCode string,
@@ -63,6 +66,7 @@ func (c *Cache) GetLink(
 	}, nil
 }
 
+// SetLink caches a link under its short code. A zero ttl keeps it without expiration.
 func (c *Cache) SetLink(
 	ctx context.Context,
 	shortCode string,
@@ -88,10 +92,12 @@ func (c *Cache) SetLink(
 	return c.rdb.Set(ctx, linkKey(shortCode), data, ttl).Err()
 }
 
+// DelLink removes a cached link.
 func (c *Cache) DelLink(ctx context.Context, shortCode string) error {
 	return c.rdb.Del(ctx, linkKey(shortCode)).Err()
 }
 
+// GetLimit returns a user's cached link limit, or domain.ErrCacheMiss if it is not cached.
 func (c *Cache) GetLimit(ctx context.Context, userID string) (int64, error) {
 	v, err := c.rdb.Get(ctx, limitKey(userID)).Int64()
 	if errors.Is(err, redis.Nil) {
@@ -104,6 +110,7 @@ func (c *Cache) GetLimit(ctx context.Context, userID string) (int64, error) {
 	return v, nil
 }
 
+// SetLimit caches a user's link limit for the given ttl.
 func (c *Cache) SetLimit(ctx context.Context, userID string, limit int64, ttl time.Duration) error {
 	return c.rdb.Set(ctx, limitKey(userID), limit, ttl).Err()
 }

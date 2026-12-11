@@ -1,8 +1,3 @@
-# Подгружаем переменные User Service (нужен DATABASE_URL для migrate-таргетов).
-# `-include` не падает, если файла ещё нет; export пробрасывает их в команды.
--include user/.env
-export
-
 .PHONY: proto-gen run-gateway run-user run-url test test-int lint up down migrate-up migrate-down
 
 proto-gen:
@@ -34,7 +29,7 @@ lint:
 
 # Docker Compose
 up:
-	docker compose up -d
+	docker compose up -d --build
 
 down:
 	docker compose down

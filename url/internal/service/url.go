@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nikivavlt/url-shortener/url/internal/domain"
+	"github.com/nikivavlt/url-shortener/url/internal/metrics"
 )
 
 const (
@@ -22,6 +23,7 @@ const (
 	maxURLLength    = 2048
 )
 
+// Repository persists links and per-user link quotas.
 type Repository interface {
 	Insert(ctx context.Context, link *domain.Link) error
 	FindByShortCode(ctx context.Context, shortCode string) (*domain.Link, error)
@@ -36,6 +38,7 @@ type Repository interface {
 	LowerQuotaTo(ctx context.Context, userID string, actual int64) error
 }
 
+// Cache caches links and user link limits.
 type Cache interface {
 	GetLink(ctx context.Context, shortCode string) (*domain.Link, error)
 	SetLink(ctx context.Context, shortCode string, link *domain.Link, ttl time.Duration) error
@@ -45,14 +48,17 @@ type Cache interface {
 	SetLimit(ctx context.Context, userID string, limit int64, ttl time.Duration) error
 }
 
+// UserClient retrieves user link limits from the user service.
 type UserClient interface {
 	GetLimit(ctx context.Context, userID string) (int64, error)
 }
 
+// Broker publishes click events.
 type Broker interface {
 	WriteMessages(ctx context.Context, message domain.BrokerMessage) error
 }
 
+// URLService implements creating, listing, deleting and resolving short links.
 type URLService struct {
 	repo         Repository
 	cache        Cache
@@ -66,6 +72,7 @@ type URLService struct {
 	newCode func() (string, error)
 }
 
+// New creates a URLService. shortURLBase is the prefix used to build short URLs.
 func New(repo Repository, cache Cache, users UserClient, broker Broker, shortURLBase string) *URLService {
 	return &URLService{
 		repo:         repo,
@@ -79,6 +86,7 @@ func New(repo Repository, cache Cache, users UserClient, broker Broker, shortURL
 	}
 }
 
+// CreateShortURL validates the input, reserves quota for the user and stores a new short link.
 func (s *URLService) CreateShortURL(ctx context.Context, in domain.CreateInput) (domain.CreateOutput, error) {
 	if err := validateCreate(in); err != nil {
 		return domain.CreateOutput{}, err
@@ -112,12 +120,15 @@ func (s *URLService) CreateShortURL(ctx context.Context, in domain.CreateInput) 
 		return domain.CreateOutput{}, fmt.Errorf("insert link: %w", err)
 	}
 
+	metrics.LinksCreatedTotal.Inc()
+
 	return domain.CreateOutput{
 		ShortCode: link.ShortCode,
 		ShortURL:  s.shortURLBase + "/" + link.ShortCode,
 	}, nil
 }
 
+// GetURL returns an available link by its short code.
 func (s *URLService) GetURL(ctx context.Context, shortCode string) (*domain.Link, error) {
 	if shortCode == "" {
 		return nil, fmt.Errorf("%w: short_code is required", domain.ErrInvalidArgument)
@@ -133,6 +144,7 @@ func (s *URLService) GetURL(ctx context.Context, shortCode string) (*domain.Link
 	return link, nil
 }
 
+// DeleteURL deletes a link owned by userID, evicts it from the cache and releases the user's quota.
 func (s *URLService) DeleteURL(ctx context.Context, shortCode, userID string) error {
 	if shortCode == "" || userID == "" {
 		return fmt.Errorf("%w: short_code and user_id are required", domain.ErrInvalidArgument)
@@ -158,17 +170,18 @@ func (s *URLService) DeleteURL(ctx context.Context, shortCode, userID string) er
 	defer cancel()
 
 	if err := s.cache.DelLink(cleanupCtx, shortCode); err != nil {
-		s.log.Error("stale redirect cache after delete", "short_code", shortCode, "err", err)
+		s.log.ErrorContext(cleanupCtx, "stale redirect cache after delete", "short_code", shortCode, "err", err)
 	}
 	if link.Available(s.now()) {
 		if err := s.repo.ReleaseQuota(cleanupCtx, userID); err != nil {
-			s.log.Error("release quota after delete", "user_id", userID, "err", err)
+			s.log.ErrorContext(cleanupCtx, "release quota after delete", "user_id", userID, "err", err)
 		}
 	}
 
 	return nil
 }
 
+// ListUserURLs returns a page of a user's links. A non-positive limit uses the default page size.
 func (s *URLService) ListUserURLs(ctx context.Context, userID string, limit int32, cursor string) (domain.ListOutput, error) {
 	if userID == "" {
 		return domain.ListOutput{}, fmt.Errorf("%w: user_id is required", domain.ErrInvalidArgument)
@@ -195,6 +208,7 @@ func (s *URLService) ListUserURLs(ctx context.Context, userID string, limit int3
 	return out, nil
 }
 
+// Redirect resolves a short code to its original URL and publishes a click event.
 func (s *URLService) Redirect(ctx context.Context, in domain.RedirectInput) (string, error) {
 	if in.ShortCode == "" {
 		return "", fmt.Errorf("%w: short_code is required", domain.ErrInvalidArgument)
@@ -207,7 +221,7 @@ func (s *URLService) Redirect(ctx context.Context, in domain.RedirectInput) (str
 	case err == nil:
 		// Cache hit - continue
 	case !errors.Is(err, domain.ErrCacheMiss):
-		s.log.Warn("redirect cache read failed", "short_code", in.ShortCode, "err", err)
+		s.log.WarnContext(ctx, "redirect cache read failed", "short_code", in.ShortCode, "err", err)
 		fallthrough
 	default:
 		link, err = s.repo.FindByShortCode(ctx, in.ShortCode)
@@ -230,9 +244,11 @@ func (s *URLService) Redirect(ctx context.Context, in domain.RedirectInput) (str
 		}
 
 		if err := s.cache.SetLink(ctx, in.ShortCode, link, ttl); err != nil {
-			s.log.Warn("redirect cache write failed", "short_code", in.ShortCode, "err", err)
+			s.log.WarnContext(ctx, "redirect cache write failed", "short_code", in.ShortCode, "err", err)
 		}
 	}
+
+	metrics.RedirectsTotal.Inc()
 
 	return link.OriginalURL, nil
 }
@@ -260,7 +276,7 @@ func (s *URLService) publishClickAsync(
 		defer cancel()
 
 		if err := s.broker.WriteMessages(ctx, event); err != nil {
-			s.log.Error("publish click event failed",
+			s.log.ErrorContext(ctx, "publish click event failed",
 				"short_code", event.ShortCode,
 				"err", err,
 			)
@@ -274,7 +290,7 @@ func (s *URLService) linksLimit(ctx context.Context, userID string) (int64, erro
 		return limit, nil
 	}
 	if !errors.Is(err, domain.ErrCacheMiss) {
-		s.log.Warn("limit cache read failed", "user_id", userID, "err", err)
+		s.log.WarnContext(ctx, "limit cache read failed", "user_id", userID, "err", err)
 	}
 
 	limit, err = s.users.GetLimit(ctx, userID)
@@ -283,7 +299,7 @@ func (s *URLService) linksLimit(ctx context.Context, userID string) (int64, erro
 	}
 
 	if err := s.cache.SetLimit(ctx, userID, limit, limitCacheTTL); err != nil {
-		s.log.Warn("limit cache write failed", "user_id", userID, "err", err)
+		s.log.WarnContext(ctx, "limit cache write failed", "user_id", userID, "err", err)
 	}
 	return limit, nil
 }
@@ -346,7 +362,7 @@ func (s *URLService) compensate(ctx context.Context, userID string) {
 	defer cancel()
 
 	if err := s.repo.ReleaseQuota(ctx, userID); err != nil {
-		s.log.Error("quota compensation failed", "user_id", userID, "err", err)
+		s.log.ErrorContext(ctx, "quota compensation failed", "user_id", userID, "err", err)
 	}
 }
 
